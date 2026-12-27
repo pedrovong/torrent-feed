@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS sources (
   interval_min INTEGER NOT NULL DEFAULT 15,
   headers_json TEXT,                           -- sent with feed requests
   detail_headers_json TEXT,                    -- sent with per-item detail page requests (cookies etc.)
+  detail_headers_sites TEXT,                   -- sites that may receive them; empty means the feed's own site
   include_regex TEXT,
   exclude_regex TEXT,
   last_fetched_at INTEGER,
@@ -51,6 +52,7 @@ CREATE TABLE IF NOT EXISTS items (
   state TEXT NOT NULL DEFAULT 'new',           -- new | sent | hidden
   sent_at INTEGER,
   client_torrent_id TEXT,
+  client_owned INTEGER NOT NULL DEFAULT 0,     -- 1 when we added it, 0 when Transmission already had it
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_items_feed ON items(published_at DESC, id DESC);
@@ -64,6 +66,12 @@ CREATE TABLE IF NOT EXISTS item_extra_sources (
   PRIMARY KEY (item_id, source_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_item_extra_sources_source ON item_extra_sources(source_id);
+
+-- Items deleted by pruning, so a feed that still lists them doesn't bring them back as new.
+CREATE TABLE IF NOT EXISTS pruned_items (
+  info_hash TEXT PRIMARY KEY,
+  seen_at INTEGER NOT NULL                     -- last time a feed listed it
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS item_files (
   item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
@@ -106,6 +114,7 @@ END;
 // Columns added after the first release; CREATE TABLE IF NOT EXISTS doesn't alter existing databases.
 const sourceColumns = db.pragma('table_info(sources)') as Array<{ name: string }>;
 if (!sourceColumns.some((c) => c.name === 'nsfw')) db.exec('ALTER TABLE sources ADD COLUMN nsfw INTEGER NOT NULL DEFAULT 0');
+if (!sourceColumns.some((c) => c.name === 'detail_headers_sites')) db.exec('ALTER TABLE sources ADD COLUMN detail_headers_sites TEXT');
 
 // Which catalogue the text or the poster came from when it wasn't the source page (e.g. "TVmaze").
 if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'details_source')) {
@@ -114,6 +123,10 @@ if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.n
   // Items opened before pages could be read properly get another try when next opened.
   db.exec(`UPDATE items SET details_status = 'none', details_error = NULL
            WHERE details_status != 'none' AND id NOT IN (SELECT item_id FROM item_images WHERE status = 'ok')`);
+}
+
+if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'client_owned')) {
+  db.exec('ALTER TABLE items ADD COLUMN client_owned INTEGER NOT NULL DEFAULT 0');
 }
 
 // A crash mid-fetch must not leave details stuck as pending forever.
@@ -128,6 +141,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   download_dir: '',
   start_paused: '0',
   prune_days: '30',
+  auto_prune: '0',
   prefetch_details: '0',
 };
 

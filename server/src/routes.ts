@@ -2,14 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { BUILD_SHA, IMAGES_DIR, VERSION } from './config.js';
+import { BUILD_SHA, IMAGES_DIR, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, VERSION } from './config.js';
 import { db, getSetting, setSetting, SETTING_DEFAULTS } from './db.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { htmlToParagraphs } from './detailParser.js';
 import { nextPollAt, pollAll, pollSource, prune, dueAt } from './ingest.js';
 import { registerPickRoutes } from './picks/routes.js';
 import { recordChoice } from './picks/store.js';
-import { addTorrent, removeTorrent, testClient, TransmissionError } from './transmission.js';
+import { restoreItem, sendItem } from './send.js';
+import { testClient, TransmissionError } from './transmission.js';
 import { detectType, fetchSource, type SourceRow } from './sources/index.js';
 
 export class ApiError extends Error {
@@ -20,6 +21,8 @@ export class ApiError extends Error {
 
 // An item is NSFW when any source that lists it is marked NSFW, whichever one ingested it first.
 const NSFW_COLUMN = `(s.nsfw OR EXISTS (SELECT 1 FROM item_extra_sources x JOIN sources xs ON xs.id = x.source_id WHERE x.item_id = i.id AND xs.nsfw)) AS nsfw`;
+// Must match the feed screen's since_days, or the "N new" pill counts items the feed doesn't show.
+const FEED_DAYS = 7;
 const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.seeders, i.leechers, i.published_at, i.state, i.score, i.score_reason, s.name AS source_name, ${NSFW_COLUMN}`;
 
 function listRow(r: any) {
@@ -69,6 +72,13 @@ const sourceBody = z.object({
   interval_min: z.number().int().min(1).max(1440).optional(),
   headers_json: z.string().nullable().optional(),
   detail_headers_json: z.string().nullable().optional(),
+  // Stored as bare hostnames, also when full addresses are pasted.
+  detail_headers_sites: z
+    .string()
+    .max(1000)
+    .nullable()
+    .optional()
+    .transform((v) => v && v.toLowerCase().split(/[\s,]+/).map((s) => s.replace(/^[a-z]+:\/\//, '').replace(/[/:].*$/, '').replace(/^\*?\./, '')).filter(Boolean).join(', ')),
   include_regex: z.string().max(500).nullable().optional(),
   exclude_regex: z.string().max(500).nullable().optional(),
   nsfw: z.boolean().optional(),
@@ -168,8 +178,9 @@ export function registerRoutes(app: FastifyInstance) {
     // 'ok' with an error means we made do without the uploader's page; it may be there by now.
     const retryAfter = row.details_status === 'failed' ? 10 * 60_000 : row.details_status === 'ok' && row.details_error ? 2 * 3_600_000 : Infinity;
     const stale = Date.now() - (row.details_fetched_at ?? 0) > retryAfter;
+    if (row.details_status === 'pending') enqueueDetails(id, { first: true });
     if (row.details_status === 'none' || stale) {
-      enqueueDetails(id, true);
+      enqueueDetails(id, { force: true, first: true });
       row.details_status = 'pending';
     }
 
@@ -209,23 +220,17 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.post('/items/:id/refresh-details', async (req) => {
     const id = idParam((req.params as any).id);
-    enqueueDetails(id, true);
+    enqueueDetails(id, { force: true, first: true });
     return { ok: true };
   });
 
   app.post('/items/:id/download', async (req) => {
     const id = idParam((req.params as any).id);
     const body = z.object({ download_dir: z.string().optional(), paused: z.boolean().optional() }).parse(req.body ?? {});
-    const item = db.prepare('SELECT id, magnet, torrent_url FROM items WHERE id = ?').get(id) as any;
-    if (!item) throw new ApiError(404, 'not_found', 'Item not found');
     try {
-      const hash = await addTorrent(
-        { magnet: item.magnet, torrentUrl: item.torrent_url },
-        { downloadDir: body.download_dir || getSetting('download_dir') || undefined, paused: body.paused ?? getSetting('start_paused') === '1' },
-      );
-      db.prepare(`UPDATE items SET state = 'sent', sent_at = ?, client_torrent_id = ? WHERE id = ?`).run(Date.now(), hash || null, id);
-      recordChoice(id, 'send');
-      return { ok: true, state: 'sent', client_torrent_id: hash };
+      const sent = await sendItem(id, { downloadDir: body.download_dir, paused: body.paused });
+      if (!sent) throw new ApiError(404, 'not_found', 'Item not found');
+      return { ok: true, state: 'sent', ...sent };
     } catch (e) {
       if (e instanceof TransmissionError) throw new ApiError(502, e.code, e.message);
       throw e;
@@ -243,19 +248,14 @@ export function registerRoutes(app: FastifyInstance) {
   app.post('/items/:id/restore', async (req) => {
     const id = idParam((req.params as any).id);
     const { remove_from_client } = z.object({ remove_from_client: z.coerce.boolean().optional() }).parse(req.query);
-    const item = db.prepare('SELECT state, client_torrent_id FROM items WHERE id = ?').get(id) as any;
-    if (!item) throw new ApiError(404, 'not_found', 'Item not found');
-    let warning: string | undefined;
-    if (item.state === 'sent' && remove_from_client && item.client_torrent_id) {
-      try {
-        await removeTorrent(item.client_torrent_id);
-      } catch (e) {
-        warning = `Marked as new, but could not remove from client: ${(e as Error).message}`;
-      }
+    try {
+      const state = await restoreItem(id, !!remove_from_client);
+      if (!state) throw new ApiError(404, 'not_found', 'Item not found');
+      return { ok: true, state };
+    } catch (e) {
+      if (e instanceof TransmissionError) throw new ApiError(502, e.code, e.message);
+      throw e;
     }
-    recordChoice(id, 'restore');
-    db.prepare(`UPDATE items SET state = 'new', sent_at = NULL, client_torrent_id = NULL WHERE id = ?`).run(id);
-    return { ok: true, state: 'new', warning };
   });
 
   // ---- images ---------------------------------------------------------------
@@ -279,10 +279,10 @@ export function registerRoutes(app: FastifyInstance) {
     checkRegex(b.exclude_regex, 'exclude_regex');
     const r = db
       .prepare(
-        `INSERT INTO sources (name, url, type, category_default, enabled, interval_min, headers_json, detail_headers_json, include_regex, exclude_regex, nsfw)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sources (name, url, type, category_default, enabled, interval_min, headers_json, detail_headers_json, detail_headers_sites, include_regex, exclude_regex, nsfw)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(b.name, b.url, b.type ?? detectType(b.url), b.category_default ?? null, b.enabled === false ? 0 : 1, b.interval_min ?? 15, b.headers_json ?? null, b.detail_headers_json ?? null, b.include_regex ?? null, b.exclude_regex ?? null, b.nsfw ? 1 : 0);
+      .run(b.name, b.url, b.type ?? detectType(b.url), b.category_default ?? null, b.enabled === false ? 0 : 1, b.interval_min ?? 15, b.headers_json ?? null, b.detail_headers_json ?? null, b.detail_headers_sites || null, b.include_regex ?? null, b.exclude_regex ?? null, b.nsfw ? 1 : 0);
     const id = Number(r.lastInsertRowid);
     void pollSource(id);
     reply.code(201);
@@ -362,7 +362,7 @@ export function registerRoutes(app: FastifyInstance) {
   app.get('/status', async (req) => {
     const { since } = z.object({ since: z.coerce.number().optional() }).parse(req.query);
     const newSince = since
-      ? (db.prepare(`SELECT COUNT(*) AS n FROM items WHERE created_at > ? AND state = 'new'`).get(since) as { n: number }).n
+      ? (db.prepare(`SELECT COUNT(*) AS n FROM items WHERE created_at > ? AND state = 'new' AND published_at >= ?`).get(since, Date.now() - FEED_DAYS * 86_400_000) as { n: number }).n
       : 0;
     const totals = db.prepare('SELECT COUNT(*) AS n, MAX(created_at) AS newest FROM items').get() as { n: number; newest: number | null };
     const srcs = db.prepare('SELECT enabled, last_status, interval_min FROM sources').all() as any[];
@@ -370,6 +370,7 @@ export function registerRoutes(app: FastifyInstance) {
     return {
       version: VERSION,
       build: BUILD_SHA,
+      token_warning: TOKEN_IS_PLACEHOLDER ? 'placeholder' : TOKEN_IS_WEAK ? 'weak' : null,
       next_poll_at: nextPollAt(),
       poll_interval_min: enabled.length ? Math.min(...enabled.map((s) => s.interval_min)) : null,
       items_total: totals.n,
@@ -388,6 +389,7 @@ export function registerRoutes(app: FastifyInstance) {
     download_dir: getSetting('download_dir'),
     start_paused: getSetting('start_paused') === '1',
     prune_days: Number(getSetting('prune_days')),
+    auto_prune: getSetting('auto_prune') === '1',
     prefetch_details: getSetting('prefetch_details') === '1',
   });
 
@@ -402,6 +404,7 @@ export function registerRoutes(app: FastifyInstance) {
         download_dir: z.string().max(500).optional(),
         start_paused: z.boolean().optional(),
         prune_days: z.number().int().min(1).max(3650).optional(),
+        auto_prune: z.boolean().optional(),
         prefetch_details: z.boolean().optional(),
       })
       .parse(req.body);

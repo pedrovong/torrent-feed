@@ -50,14 +50,14 @@ export async function rpc<T = any>(method: string, args: Record<string, unknown>
   throw new TransmissionError('Transmission session handshake failed');
 }
 
-export async function addTorrent(target: { magnet?: string | null; torrentUrl?: string | null }, opts: { downloadDir?: string; paused?: boolean }): Promise<string> {
+export async function addTorrent(target: { magnet?: string | null; torrentUrl?: string | null }, opts: { downloadDir?: string; paused?: boolean }): Promise<{ hash: string; duplicate: boolean }> {
   const filename = target.magnet || target.torrentUrl;
   if (!filename) throw new TransmissionError('Item has no magnet or torrent URL', 'no_source');
   const args: Record<string, unknown> = { filename, paused: !!opts.paused };
   if (opts.downloadDir) args['download-dir'] = opts.downloadDir;
   const r = await rpc('torrent-add', args);
   const t = r['torrent-added'] ?? r['torrent-duplicate'];
-  return String(t?.hashString ?? '');
+  return { hash: String(t?.hashString ?? ''), duplicate: !r['torrent-added'] && !!t };
 }
 
 export async function removeTorrent(hash: string): Promise<void> {

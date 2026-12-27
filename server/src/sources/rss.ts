@@ -23,7 +23,11 @@ export function parseRss(xml: string, categoryDefault?: string | null): Normaliz
     if (!title) continue;
 
     const attrs: Record<string, string> = {};
-    for (const a of arr(it['torznab:attr'] ?? it['newznab:attr'])) if (a?.['@_name']) attrs[a['@_name']] = String(a['@_value']);
+    const categories = arr(it.category).map(text);
+    for (const a of arr(it['torznab:attr'] ?? it['newznab:attr'])) {
+      if (a?.['@_name'] === 'category') categories.push(String(a['@_value']));
+      if (a?.['@_name']) attrs[a['@_name']] = String(a['@_value']);
+    }
 
     const enclosure = it.enclosure?.['@_url'] as string | undefined;
     const link = text(it.link) ?? (typeof it.link === 'object' ? (it.link?.['@_href'] as string) : null);
@@ -46,8 +50,8 @@ export function parseRss(xml: string, categoryDefault?: string | null): Normaliz
 
     const pub = text(it.pubDate) ?? text(it.published) ?? text(it.updated) ?? text(it['dc:date']);
     const published = pub ? Date.parse(pub) : NaN;
-    const feedCategory = text(it.category) ?? attrs.category ?? null;
-    const mapped = mapCategory(feedCategory, title);
+    // Indexers often list several, e.g. their own number next to the standard one.
+    const mapped = categories.map((c) => mapCategory(c, title)).find((c) => c !== 'Other') ?? mapCategory(null, title);
     const { tags, resolution } = parseTags(title);
 
     // Some feeds (Nyaa) link straight to the .torrent and keep the page address in the guid.

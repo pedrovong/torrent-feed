@@ -1,10 +1,11 @@
 import { db, getSetting } from '../db.js';
 import { key } from '../titleInfo.js';
 import type { Category } from '../normalize.js';
-import { addTorrent, rpc } from '../transmission.js';
+import { sendItem } from '../send.js';
+import { rpc } from '../transmission.js';
 import { dot, dropUnusedVectors, embedMissing, embeddingsConfigured, storedVectors } from './embed.js';
 import { fetchLibrary, jellyfinConfigured } from './jellyfin.js';
-import { AUTO_CATEGORIES, autoCategories, decisions, pickSetting, recordChoice, titleKey, type AutoCategory } from './store.js';
+import { AUTO_CATEGORIES, autoCategories, decisions, pickSetting, titleKey, type AutoCategory } from './store.js';
 import { buildProfile, cleanName, PICK_SCORE, scoreItem, type Judged, type LibraryEntry, type Profile, type Scorable, type Similar } from './taste.js';
 
 const DAY = 86_400_000;
@@ -278,7 +279,7 @@ async function choosePicks(): Promise<void> {
   const rows = (
     db
       .prepare(
-        `SELECT i.id, i.info_hash, i.title, i.category, i.tags_json, i.origin, i.seeders, i.size_bytes, i.score, i.score_reason, i.magnet, i.torrent_url
+        `SELECT i.id, i.info_hash, i.title, i.category, i.tags_json, i.origin, i.seeders, i.size_bytes, i.score, i.score_reason
          FROM items i
          WHERE i.state = 'new' AND i.score >= ? AND i.created_at > ? AND i.seeders >= ? AND i.size_bytes > 0
            AND i.category IN (${AUTO_CATEGORIES.map(() => '?').join(',')})
@@ -314,9 +315,7 @@ async function choosePicks(): Promise<void> {
           continue;
         }
         if (!(db.prepare(`SELECT 1 FROM items WHERE id = ? AND state = 'new'`).get(it.id))) continue;
-        const hash = await addTorrent({ magnet: it.magnet, torrentUrl: it.torrent_url }, { downloadDir: getSetting('download_dir') || undefined, paused: getSetting('start_paused') === '1' });
-        recordChoice(it.id, 'send', true);
-        db.prepare(`UPDATE items SET state = 'sent', sent_at = ?, client_torrent_id = ? WHERE id = ?`).run(Date.now(), hash || null, it.id);
+        await sendItem(it.id, { auto: true });
         [autoError, autoRetryAt] = [null, 0];
         auto = 1;
       } catch (e) {

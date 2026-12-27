@@ -1,44 +1,54 @@
-import dns from 'node:dns/promises';
+import dns from 'node:dns';
 import net from 'node:net';
+import ipaddr from 'ipaddr.js';
+import { Agent, fetch } from 'undici';
 import { ALLOW_PRIVATE_HOSTS } from './config.js';
 
+/** Anything but an ordinary public address, including private IPv4 addresses written as IPv6. */
 export function isPrivateIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return (
-      a === 0 || a === 10 || a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127) || // CGNAT
-      a >= 224
-    );
+  try {
+    return ipaddr.process(ip).range() !== 'unicast';
+  } catch {
+    return true;
   }
-  if (net.isIPv6(ip)) {
-    const l = ip.toLowerCase();
-    if (l === '::1' || l === '::') return true;
-    if (l.startsWith('fc') || l.startsWith('fd') || l.startsWith('fe80')) return true;
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(l);
-    if (mapped) return isPrivateIp(mapped[1]);
-    return false;
-  }
-  return true;
 }
 
-/** Throws unless the URL is http(s) and every address it resolves to is public. */
-export async function assertPublicUrl(raw: string): Promise<URL> {
+/** Throws unless the URL is http(s). Addresses given as numbers are checked here, names when connecting. */
+function assertAllowedUrl(raw: string): URL {
   const url = new URL(raw);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`Blocked protocol ${url.protocol}`);
-  if (ALLOW_PRIVATE_HOSTS) return url;
   const host = url.hostname.replace(/^\[|\]$/g, '');
-  const addrs = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true });
-  if (addrs.length === 0) throw new Error('Host did not resolve');
-  for (const a of addrs) if (isPrivateIp(a.address)) throw new Error('Blocked private address');
+  if (!ALLOW_PRIVATE_HOSTS && net.isIP(host) && isPrivateIp(host)) throw new Error('Blocked private address');
   return url;
 }
 
+// Checking inside the connection's own lookup means the address checked is the one connected to,
+// so a hostname can't pass the check and then resolve to a home network address.
+const publicOnly = new Agent({
+  connect: {
+    lookup: (hostname, options, cb) => {
+      dns.lookup(hostname, { ...options, all: true }, (err, addrs) => {
+        if (err) return cb(err, '', 0);
+        if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) return cb(new Error('Blocked private address'), '', 0);
+        if (options.all) return (cb as unknown as (e: null, a: dns.LookupAddress[]) => void)(null, addrs);
+        cb(null, addrs[0].address, addrs[0].family);
+      });
+    },
+  },
+});
+
+/** True when the host is one of the sites, or a subdomain of one. */
+export function hostMatches(host: string, sites: string[]): boolean {
+  return sites.some((s) => host === s || host.endsWith(`.${s}`));
+}
+
+// Otherwise a saved "User-Agent" would be sent alongside our "user-agent" instead of replacing it.
+const lowerKeys = (h: Record<string, string> = {}) => Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), v]));
+
 export interface SafeFetchOptions {
   headers?: Record<string, string>;
+  /** Extra headers (cookies and the like) sent only to these sites, also after a redirect. */
+  siteHeaders?: { headers: Record<string, string>; sites: string[] };
   timeoutMs?: number;
   maxBytes?: number;
   maxRedirects?: number;
@@ -54,21 +64,24 @@ export interface SafeResponse {
 }
 
 /**
- * Fetch an untrusted URL: public addresses only (re-checked on each redirect),
- * bounded time and size, content-type gate. Note: DNS is resolved once for the
- * check and again by fetch; a rebinding attacker could race that, which is an
- * accepted risk for a single-user home server.
+ * Fetch an untrusted URL: public addresses only (also after redirects),
+ * bounded time and size, content-type gate.
  */
 export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Promise<SafeResponse> {
   const { timeoutMs = 15000, maxBytes = 8 * 1024 * 1024, maxRedirects = 4 } = opts;
   const deadline = AbortSignal.timeout(timeoutMs);
   let current = rawUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const url = await assertPublicUrl(current);
+    const url = assertAllowedUrl(current);
+    const extra = opts.siteHeaders && hostMatches(url.hostname, opts.siteHeaders.sites) ? opts.siteHeaders.headers : {};
     const res = await fetch(url, {
+      dispatcher: ALLOW_PRIVATE_HOSTS ? undefined : publicOnly,
       redirect: 'manual',
       signal: deadline,
-      headers: { 'user-agent': 'Mozilla/5.0 (compatible; TorrentFeed/0.1)', accept: '*/*', ...opts.headers },
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; TorrentFeed/0.1)', accept: '*/*', ...lowerKeys(opts.headers), ...lowerKeys(extra) },
+    }).catch((e: Error) => {
+      // undici reports every connection problem as "fetch failed"; the cause says why.
+      throw new Error((e.cause as Error | undefined)?.message || e.message);
     });
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       current = new URL(res.headers.get('location')!, url).toString();
@@ -80,21 +93,25 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Pr
       await res.body?.cancel();
       throw new Error(`Unexpected content-type ${contentType || '(none)'}`);
     }
-    const declared = Number(res.headers.get('content-length') ?? 0);
-    if (declared > maxBytes) {
-      await res.body?.cancel();
-      throw new Error('Response too large');
-    }
-    const chunks: Buffer[] = [];
-    let total = 0;
-    if (res.body) {
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        total += chunk.length;
-        if (total > maxBytes) throw new Error('Response too large');
-        chunks.push(Buffer.from(chunk));
-      }
-    }
-    return { status: res.status, url: url.toString(), contentType, body: Buffer.concat(chunks) };
+    const body = await readCapped(res, maxBytes);
+    return { status: res.status, url: url.toString(), contentType, body };
   }
   throw new Error('Too many redirects');
+}
+
+/** Reads a response body, giving up once it is larger than allowed. */
+export async function readCapped(res: { headers: { get(name: string): string | null }; body: unknown }, maxBytes: number): Promise<Buffer> {
+  const body = res.body as (AsyncIterable<Uint8Array> & { cancel(): Promise<void> }) | null;
+  if (Number(res.headers.get('content-length') ?? 0) > maxBytes) {
+    await body?.cancel();
+    throw new Error('Response too large');
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for await (const chunk of body ?? []) {
+    total += chunk.length;
+    if (total > maxBytes) throw new Error('Response too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }

@@ -2,21 +2,45 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import Fastify from 'fastify';
+import fastifyCompress from '@fastify/compress';
 import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
 import { authenticateSession, registerAuthRoutes, registerPublicAuthRoutes } from './auth.js';
-import { API_TOKEN, HOST, PORT, TOKEN_GENERATED, VERSION, WEB_DIR, DATA_DIR } from './config.js';
+import { API_TOKEN, HOST, PORT, TOKEN_GENERATED, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, TRUST_PROXY, VERSION, WEB_DIR, DATA_DIR } from './config.js';
 import './db.js';
+import { createGuessLimiter } from './guessLimit.js';
 import { startScheduler } from './ingest.js';
 import { startPicks } from './picks/engine.js';
 import { ApiError, registerRoutes } from './routes.js';
 
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, trustProxy: true });
+const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, trustProxy: TRUST_PROXY });
+
+// ---- browser hardening and compression ---------------------------------------
+const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "font-src 'self'",
+  "img-src 'self' blob: data:",
+  "connect-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+app.addHook('onRequest', async (_req, reply) => {
+  reply.headers({
+    'content-security-policy': CSP,
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'same-origin',
+  });
+});
+await app.register(fastifyCompress);
 
 // ---- auth (bearer token) + rate-limit on failures ---------------------------
-const failures = new Map<string, { count: number; resetAt: number }>();
-const MAX_FAILURES = 10;
-const WINDOW_MS = 60_000;
+const guesses = createGuessLimiter();
 
 function tokenMatches(given: string): boolean {
   const a = Buffer.from(given);
@@ -32,17 +56,12 @@ app.register(
       if (req.url.startsWith('/api/health')) return;
       // Before the failure limit, so wrong token guesses can't lock out a signed-in device.
       if (authenticateSession(req, reply)) return;
-      const now = Date.now();
-      const f = failures.get(req.ip);
-      if (f && f.resetAt > now && f.count >= MAX_FAILURES) throw new ApiError(429, 'rate_limited', 'Too many failed attempts, try again later');
+      if (guesses.blocked(req.ip)) throw new ApiError(429, 'rate_limited', 'Too many failed attempts, try again later');
 
       const header = req.headers.authorization ?? '';
       const given = header.startsWith('Bearer ') ? header.slice(7) : '';
-      if (given && tokenMatches(given)) return;
-
-      const cur = f && f.resetAt > now ? f : { count: 0, resetAt: now + WINDOW_MS };
-      cur.count++;
-      failures.set(req.ip, cur);
+      if (given && tokenMatches(given)) return guesses.succeeded(req.ip);
+      guesses.failed(req.ip);
       throw new ApiError(401, 'unauthorized', 'Missing or invalid API token');
     });
 
@@ -66,7 +85,14 @@ app.setErrorHandler((err: any, _req, reply) => {
 
 // ---- built web app (SPA) ----------------------------------------------------
 if (fs.existsSync(path.join(WEB_DIR, 'index.html'))) {
-  await app.register(fastifyStatic, { root: WEB_DIR, wildcard: false });
+  await app.register(fastifyStatic, {
+    root: WEB_DIR,
+    wildcard: false,
+    // Vite puts a content hash in these names, so a changed file always has a new address.
+    setHeaders: (reply, file) => {
+      if (path.relative(WEB_DIR, file).startsWith(`assets${path.sep}`)) reply.header('cache-control', 'public, max-age=31536000, immutable');
+    },
+  });
   app.setNotFoundHandler((req, reply) => {
     if (req.url.startsWith('/api/')) return reply.code(404).send({ error: { code: 'not_found', message: 'Not found' } });
     return reply.sendFile('index.html');
@@ -88,4 +114,6 @@ process.on('SIGINT', shutdown);
 
 await app.listen({ port: PORT, host: HOST });
 app.log.info(`Torrent Feed server v${VERSION} listening on ${HOST}:${PORT}, data in ${DATA_DIR}`);
-if (TOKEN_GENERATED) app.log.warn(`No API_TOKEN set. Generated one and saved it to ${path.join(DATA_DIR, 'api-token')}: ${API_TOKEN}`);
+if (TOKEN_IS_PLACEHOLDER) app.log.warn(`API_TOKEN is still the example value, which is public, so it is ignored. Using the token in ${path.join(DATA_DIR, 'api-token')} instead.`);
+if (TOKEN_IS_WEAK) app.log.warn('API_TOKEN is short enough to guess. Use at least 20 random characters, e.g. from: openssl rand -base64 32');
+if (TOKEN_GENERATED) app.log.warn(`No usable API_TOKEN set. Generated one and saved it to ${path.join(DATA_DIR, 'api-token')}: ${API_TOKEN}`);

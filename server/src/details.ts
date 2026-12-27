@@ -6,7 +6,7 @@ import { db } from './db.js';
 import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, sanitizeDescription, saysMoreThanTitle, type ParsedDetails } from './detailParser.js';
 import { safeFetch } from './safeFetch.js';
 import { fetchPirateBay, pirateBayId } from './pirateBay.js';
-import { parseHeaders } from './sources/index.js';
+import { detailHeaderSites, parseHeaders } from './sources/index.js';
 import type { Category } from './normalize.js';
 import { lookupTitle } from './titleInfo.js';
 import { filesFromTorrent } from './torrentFile.js';
@@ -21,20 +21,32 @@ interface ItemForDetails {
   torrent_url: string | null;
   description_html: string | null;
   detail_headers_json: string | null;
+  detail_headers_sites: string | null;
+  source_url: string;
 }
 
 const queue: number[] = [];
 let running = false;
 const THIN_CHARS = 400;
 const GAP_MS = 1500; // be polite to third-party sites
+const MAX_IMAGES = 12; // per item
+const MAX_PARALLEL_IMAGES = 3; // decoding is what uses the memory
 
-/** Queue a detail fetch. Safe to call repeatedly; items already pending/ok are skipped. */
-export function enqueueDetails(itemId: number, force = false): void {
+/**
+ * Queue a detail fetch. Safe to call repeatedly; items already pending/ok are skipped.
+ * `first` puts the item someone is looking at ahead of the background ones.
+ */
+export function enqueueDetails(itemId: number, { force = false, first = false } = {}): void {
   const row = db.prepare('SELECT details_status FROM items WHERE id = ?').get(itemId) as { details_status: string } | undefined;
   if (!row) return;
+  if (first && row.details_status === 'pending') {
+    const at = queue.indexOf(itemId);
+    if (at > 0) queue.unshift(...queue.splice(at, 1));
+  }
   if (row.details_status === 'pending' || (row.details_status === 'ok' && !force)) return;
   db.prepare(`UPDATE items SET details_status = 'pending', details_error = NULL WHERE id = ?`).run(itemId);
-  queue.push(itemId);
+  if (first) queue.unshift(itemId);
+  else queue.push(itemId);
   void drain();
 }
 
@@ -60,9 +72,10 @@ async function drain() {
   }
 }
 
-async function fetchDetailPage(url: string, headersJson: string | null): Promise<ParsedDetails> {
+async function fetchDetailPage(url: string, item: ItemForDetails): Promise<ParsedDetails> {
   const res = await safeFetch(url, {
-    headers: { accept: 'text/html,application/xhtml+xml', ...parseHeaders(headersJson) },
+    headers: { accept: 'text/html,application/xhtml+xml' },
+    siteHeaders: { headers: parseHeaders(item.detail_headers_json), sites: detailHeaderSites({ url: item.source_url, detail_headers_sites: item.detail_headers_sites }) },
     maxBytes: 3 * 1024 * 1024,
     acceptType: (t) => t === '' || t.includes('html') || t.includes('xml'),
   }).catch((e: Error) => {
@@ -79,7 +92,8 @@ async function fetchDetailPage(url: string, headersJson: string | null): Promise
 async function processItem(id: number) {
   const item = db
     .prepare(
-      `SELECT i.id, i.info_hash, i.title, i.category, i.details_source, i.details_url, i.torrent_url, i.description_html, s.detail_headers_json
+      `SELECT i.id, i.info_hash, i.title, i.category, i.details_source, i.details_url, i.torrent_url, i.description_html,
+              s.detail_headers_json, s.detail_headers_sites, s.url AS source_url
        FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`,
     )
     .get(id) as ItemForDetails | undefined;
@@ -99,7 +113,7 @@ async function processItem(id: number) {
   if (item.details_url && thin) {
     try {
       const tpbId = pirateBayId(item.details_url);
-      const parsed = tpbId ? await fetchPirateBay(tpbId, item.info_hash) : { ...(await fetchDetailPage(item.details_url, item.detail_headers_json)), error: null };
+      const parsed = tpbId ? await fetchPirateBay(tpbId, item.info_hash) : { ...(await fetchDetailPage(item.details_url, item)), error: null };
       pageError = parsed.error;
       description = parsed.description_html ?? description;
       imageUrls = parsed.image_urls;
@@ -145,12 +159,16 @@ async function processItem(id: number) {
       const insFile = db.prepare('INSERT INTO item_files(item_id, path, size_bytes) VALUES (?, ?, ?)');
       for (const f of files.slice(0, 500)) insFile.run(id, f.path, f.size_bytes);
     }
-    for (const u of imageUrls) ins.run(id, u);
+    for (const u of imageUrls.slice(0, MAX_IMAGES)) ins.run(id, u);
   });
   tx();
 
   const pending = db.prepare(`SELECT id, source_url FROM item_images WHERE item_id = ? AND status = 'pending'`).all(id) as Array<{ id: number; source_url: string }>;
-  await Promise.all(pending.map((img) => cacheImage(img.id, img.source_url)));
+  const todo = [...pending];
+  const worker = async () => {
+    for (let img = todo.shift(); img; img = todo.shift()) await cacheImage(img.id, img.source_url);
+  };
+  await Promise.all(Array.from({ length: MAX_PARALLEL_IMAGES }, worker));
 
   // Uploaders' image links are often dead; a poster beats an empty section.
   if (pending.length && !posterSource && !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id)) {

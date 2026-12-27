@@ -54,6 +54,7 @@ export interface Source {
   interval_min: number;
   headers_json: string | null;
   detail_headers_json: string | null;
+  detail_headers_sites: string | null;
   include_regex: string | null;
   exclude_regex: string | null;
   last_fetched_at: number | null;
@@ -72,6 +73,7 @@ export interface PollResponse {
 export interface Status {
   version: string;
   build: string | null;
+  token_warning: 'placeholder' | 'weak' | null;
   next_poll_at: number | null;
   poll_interval_min: number | null;
   items_total: number;
@@ -88,6 +90,7 @@ export interface ServerSettings {
   download_dir: string;
   start_paused: boolean;
   prune_days: number;
+  auto_prune: boolean;
   prefetch_details: boolean;
 }
 export interface TestResult {

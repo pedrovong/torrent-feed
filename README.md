@@ -87,7 +87,7 @@ feed.example.com {
 }
 ```
 
-Nothing else is needed: the API and web app share one origin, so there is no CORS setup. Failed token attempts are rate limited per IP (10/min), and `trustProxy` is on so the limiter sees the real client IP behind your proxy. **Do not expose port 8080 to the internet without HTTPS**: the token is a bearer token.
+Nothing else is needed: the API and web app share one origin, so there is no CORS setup. Wrong token guesses are limited to 10 a minute per address and 100 a minute overall; passkey sign-ins are not affected. The client address is taken from `X-Forwarded-For` only when the request comes from a private or local address, which covers a proxy on the same machine or home network (see `TRUST_PROXY`). Your proxy must add the client's address to that header, as Caddy and Nginx Proxy Manager do by default. **Do not expose port 8080 to the internet without HTTPS**: the token is a bearer token.
 
 ### Passkeys
 
@@ -102,7 +102,8 @@ Sign in once with the API token at your `https://` address and choose **Add a pa
 
 | Var | Default | Notes |
 |---|---|---|
-| `API_TOKEN` | generated | If unset, a token is generated once, saved to `/data/api-token` and printed in the log. |
+| `API_TOKEN` | generated | If unset, a token is generated once, saved to `/data/api-token` and printed in the log. The example values from this repository are ignored in the same way, and Settings warns about tokens under 20 characters. |
+| `TRUST_PROXY` | private networks | Addresses or ranges of reverse proxies to believe, comma separated. Only needed if your proxy has a public address. |
 | `DATA_DIR` | `/data` | SQLite DB and cached images. **Back this up.** |
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | |
 | `ALLOW_PRIVATE_HOSTS` | off | Set `1` only for testing: disables the SSRF guard on detail pages and images. |
@@ -111,9 +112,9 @@ Sign in once with the API token at your `https://` address and choose **Add a pa
 
 **Ingest.** Each enabled source is polled on its own interval (default 15 min) with exponential backoff on errors (up to 8x). Items dedupe on info hash (fallback: title + size). Seeder/leecher counts refresh on every poll. The status line on the Sources screen shows the last error.
 
-**Descriptions and images.** Knaben's API returns no description, images or file list, only a `details` URL per item. The server fetches that page when you **open an item** (or in the background for new items if you enable *Prefetch descriptions* in Settings), extracts the description, images and file list, caches images as WebP on disk, and serves them through `/api/images/:id`. All third-party fetches block private/loopback addresses (re-checked on every redirect), cap size and time, and require an image content-type. Descriptions are sanitized and delivered to the app as plain paragraphs.
+**Descriptions and images.** Knaben's API returns no description, images or file list, only a `details` URL per item. The server fetches that page when you **open an item** (or in the background for new items if you enable *Prefetch descriptions* in Settings), extracts the description, images and file list, caches images as WebP on disk, and serves them through `/api/images/:id`. All third-party fetches block private/loopback addresses (checked at the moment of connecting, also after redirects), cap size and time, and require an image content-type. Descriptions are sanitized and delivered to the app as plain paragraphs.
 
-**Undo.** Hide is just a state flip. Undo after a send also calls Transmission `torrent-remove` (without deleting data) so the item really goes back to *new*.
+**Undo.** Hide is just a state flip. Undo after a send also calls Transmission `torrent-remove` (without deleting data) so the item really goes back to *new*. A torrent that was already in Transmission is left alone, and if the removal fails the item stays *sent*. Undoing the dismissal of a sent item makes it *sent* again.
 
 Where the details come from, checked against the live Knaben feed on 2026-12-27:
 
@@ -133,7 +134,7 @@ Where the details come from, checked against the live Knaben feed on 2026-12-27:
 
 `knaben.xyz` answers with an anti-bot challenge (HTTP 403), and the app does not try to get around it. Pirate Bay items skip it and use `apibay.org`, which answers home connections but refuses some cloud servers. New uploads can take hours to appear there, so an item without its own description is checked again when you open it at least two hours later. For other blocked sites:
 
-1. Per-source **Detail page headers** (Sources → edit feed): paste a JSON object like `{"Cookie": "...", "User-Agent": "<same UA you used>"}` from a browser that already passed the challenge. These expire, and are sent to every site that source links to.
+1. Per-source **Detail page headers** (Sources → edit feed): paste a JSON object like `{"Cookie": "...", "User-Agent": "<same UA you used>"}` from a browser that already passed the challenge. These expire. They are sent only to the feed's own site and its subdomains, unless you list other sites under *Send only to*.
 2. Use a feed that includes descriptions (many RSS/Torznab indexers do); images are extracted straight from the description.
 
 Everything else in the detail screen (stats, tags, info hash, magnet, download folder) works without the page fetch.
@@ -147,7 +148,7 @@ All under `/api`, `Authorization: Bearer <token>` (or a passkey session cookie p
 - **Web, not native**: the token, if used instead of a passkey, lives in `localStorage` (no Keychain in browsers), and haptics use `navigator.vibrate`, which works on Android but not iOS Safari.
 - **No tab bar**; navigation is the `⋯` menu and "‹ Today" back buttons, as specified. Routes are hash-based, so the browser/OS back gesture closes the detail.
 - **"Download to"** is a text field with your recent folders (Transmission's RPC can't list directories), defaulting to the folder in Settings.
-- **Feed window**: "Today" shows new + sent items from the last 7 days (matching your Knaben `seen=604800`). Hiding is permanent until Undo; pruning deletes items older than N days except ones you sent.
-- **Prune caveat**: a pruned item that is still present in a feed will come back as new on the next poll.
+- **Feed window**: "Today" shows new + sent items from the last 7 days (matching your Knaben `seen=604800`). Hiding is permanent until Undo; deleting old items (Sources → Database, off by default) removes items older than N days every 6 hours, except ones you sent.
+- **Deleted items stay deleted**: the server remembers their hashes until no feed has listed them for 90 days.
 - Not built (spec marks as optional/later): auto-hide/auto-download rules, SSE events, Torznab search (RSS poll only).
 - Docker image build was not run locally (daemon was off); the server compiles and runs from `dist/`, and the web build is verified.

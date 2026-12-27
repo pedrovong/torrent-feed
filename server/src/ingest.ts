@@ -12,6 +12,8 @@ const insertItem = db.prepare(`
                      published_at, magnet, torrent_url, origin, details_url, description_html, created_at)
   VALUES (@source_id, @info_hash, @title, @category, @tags_json, @resolution, @size_bytes, @seeders, @leechers,
           @published_at, @magnet, @torrent_url, @origin, @details_url, @description_html, @created_at)`);
+// Keeps the record fresh while feeds still list the item; returns nothing to change when it wasn't pruned.
+const seenPruned = db.prepare('UPDATE pruned_items SET seen_at = ? WHERE info_hash = ?');
 const insertExtraSource = db.prepare('INSERT OR IGNORE INTO item_extra_sources (item_id, source_id) VALUES (?, ?)');
 const updateItem = db.prepare(`
   UPDATE items SET seeders = @seeders, leechers = @leechers,
@@ -50,7 +52,7 @@ export async function pollSource(id: number): Promise<PollResult> {
         if (existing) {
           updateItem.run({ ...row, id: existing.id });
           if (existing.source_id !== src.id) insertExtraSource.run(existing.id, src.id);
-        } else {
+        } else if (!seenPruned.run(now, it.info_hash).changes) {
           newIds.push(Number(insertItem.run(row).lastInsertRowid));
         }
       }
@@ -93,18 +95,28 @@ export function startScheduler(): () => void {
     const now = Date.now();
     for (const r of rows) if (now >= dueAt(r)) void pollSource(r.id);
   };
-  const handle = setInterval(tick, 30_000);
-  setTimeout(tick, 2_000);
-  return () => clearInterval(handle);
+  const autoPrune = () => {
+    if (getSetting('auto_prune') === '1') prune(Number(getSetting('prune_days')));
+  };
+  const timers = [setInterval(tick, 30_000), setInterval(autoPrune, 6 * 3_600_000), setTimeout(tick, 2_000), setTimeout(autoPrune, 60_000)];
+  return () => timers.forEach((t) => clearTimeout(t));
 }
 
+const PRUNED_RECORD_DAYS = 90;
+
+/** Deletes old items, except ones that were sent to the client (also if hidden since). */
 export function prune(olderThanDays: number): number {
-  const cutoff = Date.now() - olderThanDays * 86_400_000;
-  // Keep items the user has sent, so history stays intact.
-  const imgs = db
-    .prepare(`SELECT local_path FROM item_images WHERE item_id IN (SELECT id FROM items WHERE published_at < ? AND state != 'sent')`)
-    .all(cutoff) as Array<{ local_path: string | null }>;
-  const res = db.prepare(`DELETE FROM items WHERE published_at < ? AND state != 'sent'`).run(cutoff);
+  const now = Date.now();
+  const cutoff = now - olderThanDays * 86_400_000;
+  const old = 'published_at < ? AND sent_at IS NULL';
+  const { imgs, deleted } = db.transaction(() => {
+    const imgs = db.prepare(`SELECT local_path FROM item_images WHERE item_id IN (SELECT id FROM items WHERE ${old})`).all(cutoff) as Array<{ local_path: string | null }>;
+    db.prepare(`INSERT OR REPLACE INTO pruned_items (info_hash, seen_at) SELECT info_hash, ? FROM items WHERE ${old}`).run(now, cutoff);
+    const deleted = db.prepare(`DELETE FROM items WHERE ${old}`).run(cutoff).changes;
+    // No feed has listed these for a long time, so there is nothing left to keep out.
+    db.prepare('DELETE FROM pruned_items WHERE seen_at < ?').run(now - PRUNED_RECORD_DAYS * 86_400_000);
+    return { imgs, deleted };
+  })();
   removeImageFiles(imgs);
-  return res.changes;
+  return deleted;
 }

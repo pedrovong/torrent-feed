@@ -11,14 +11,17 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@fastify/static": "^8.3.0",
+    "@fastify/compress": "^9.4.3",
+    "@fastify/static": "^10.1.12",
     "@simplewebauthn/server": "^13.3.3",
     "better-sqlite3": "^12.11.1",
     "cheerio": "^1.2.0",
     "fast-xml-parser": "^5.11.2",
     "fastify": "^5.12.5",
+    "ipaddr.js": "^2.5.0",
     "marked": "^15.0.12",
     "sharp": "^0.35.5",
+    "undici": "^7.30.5",
     "zod": "^4.6.5"
   },
   "devDependencies": {
@@ -27,5 +30,12 @@
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^3.2.4"
+  },
+  "overrides": {
+    "cheerio": {
+      "parse5": "^8.1.1",
+      "parse5-htmlparser2-tree-adapter": "^8.0.0",
+      "parse5-parser-stream": "^8.0.0"
+    }
   }
 }

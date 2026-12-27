@@ -96,7 +96,6 @@ export const showKey = (r: Release) => `${r.kind}:${key(r.name)}`;
 
 const NSFW = `(SELECT MAX(s.nsfw) FROM sources s WHERE s.id = i.source_id OR s.id IN (SELECT source_id FROM item_extra_sources WHERE item_id = i.id))`;
 const itemRow = db.prepare(`SELECT i.*, ${NSFW} AS nsfw FROM items i WHERE i.id = ?`);
-const lastDecision = db.prepare(`SELECT action, auto FROM choices WHERE info_hash = ? AND action != 'open' ORDER BY id DESC LIMIT 1`);
 const lastSendAuto = db.prepare(`SELECT auto FROM choices WHERE info_hash = ? AND action = 'send' ORDER BY id DESC LIMIT 1`);
 const recentOpen = db.prepare(`SELECT 1 FROM choices WHERE info_hash = ? AND action = 'open' AND at > ?`);
 const insertChoice = db.prepare(`
@@ -121,11 +120,10 @@ function log(item: any, action: Action, auto: boolean, at = Date.now()) {
   });
 }
 
-/** Call before the item's state changes, except for 'send', which is recorded once it succeeded. */
+/** Call just before the item's state changes, except for 'send', which is recorded once it succeeded. */
 export function recordChoice(itemId: number, what: 'send' | 'hide' | 'restore' | 'open', auto = false): void {
   const item = itemRow.get(itemId) as any;
   if (!item) return;
-  const last = lastDecision.get(item.info_hash) as { action: Action; auto: number } | undefined;
   const sentByApp = () => !!(lastSendAuto.get(item.info_hash) as { auto: number } | undefined)?.auto;
 
   if (what === 'open') {
@@ -138,15 +136,16 @@ export function recordChoice(itemId: number, what: 'send' | 'hide' | 'restore' |
   } else if (item.state === 'sent') {
     log(item, 'undo_send', sentByApp());
   } else if (item.state === 'hidden') {
-    log(item, last?.action === 'dismiss_sent' ? 'undo_dismiss' : 'undo_hide', false);
+    log(item, item.sent_at ? 'undo_dismiss' : 'undo_hide', false);
   }
 }
 
 // Start from the choices already visible in the feed's own state.
 if (firstRun) {
   db.transaction(() => {
+    // Hidden with a send date means it was sent first and tidied away later.
     const rows = db.prepare(`SELECT i.*, ${NSFW} AS nsfw FROM items i WHERE i.state IN ('sent', 'hidden') ORDER BY COALESCE(i.sent_at, i.created_at)`).all() as any[];
-    for (const r of rows) log(r, r.state === 'sent' ? 'send' : 'hide', false, r.sent_at ?? r.created_at);
+    for (const r of rows) log(r, r.sent_at ? 'send' : 'hide', false, r.sent_at ?? r.created_at);
   })();
 }
 

@@ -24,7 +24,7 @@ export function Detail({ id, screen }: { id: number; screen: Screen }) {
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api<ServerSettings>('/settings'), staleTime: 60_000 });
 
   const [folder, setFolder] = useState<string | null>(null);
-  const downloadDir = folder ?? recentFolders[0] ?? settings?.download_dir ?? '';
+  const downloadDir = folder ?? settings?.download_dir ?? '';
 
   // Slide-out animation state
   const [dx, setDx] = useState(0);
