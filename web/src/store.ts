@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { Category } from './api';
 
 /**
  * Connection config and theme live in localStorage. A browser has no Keychain/Keystore,
@@ -14,11 +15,12 @@ export interface Config {
   recentFolders: string[];
   feedSort: FeedSort;
   feedOrder: SortOrder;
+  feedCategory: Category | ''; // '' = all but NSFW
   showShelf: boolean;
 }
 
 const KEY = 'torrent-feed-config';
-const defaults: Config = { serverUrl: '', token: '', theme: 'system', recentFolders: [], feedSort: 'date', feedOrder: 'desc', showShelf: true };
+const defaults: Config = { serverUrl: '', token: '', theme: 'system', recentFolders: [], feedSort: 'date', feedOrder: 'desc', feedCategory: '', showShelf: true };
 
 function load(): Config {
   try {

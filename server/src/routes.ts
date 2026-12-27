@@ -126,6 +126,17 @@ function sourceOut(s: SourceRow) {
   return { ...s, enabled: !!s.enabled, nsfw: !!s.nsfw, next_due_at: s.enabled ? (s.last_attempt_at ? dueAt(s) : Date.now()) : null };
 }
 
+/**
+ * SQL for the category filter on items `i`. No category means everything (search); 'All' means everything but NSFW.
+ * NSFW includes items from marked sources whatever their category, and those show up nowhere else.
+ */
+function categoryFilter(category?: string): { sql: string; params: string[] } {
+  if (!category) return { sql: '1', params: [] };
+  if (category === 'NSFW') return { sql: IS_NSFW, params: [] };
+  if (category === 'All') return { sql: `NOT ${IS_NSFW}`, params: [] };
+  return { sql: `i.category = ? AND NOT ${IS_NSFW}`, params: [category] };
+}
+
 export function registerRoutes(app: FastifyInstance) {
   registerPickRoutes(app);
 
@@ -152,7 +163,9 @@ export function registerRoutes(app: FastifyInstance) {
     const params: unknown[] = [...states];
     let join = '';
 
-    if (q.category && q.category !== 'All') (where.push('i.category = ?'), params.push(q.category));
+    const inCategory = categoryFilter(q.category);
+    where.push(inCategory.sql);
+    params.push(...inCategory.params);
     if (q.min_res) (where.push('i.resolution >= ?'), params.push(q.min_res));
     if (q.min_seeders) (where.push('i.seeders >= ?'), params.push(q.min_seeders));
     if (q.since_days) (where.push('i.published_at >= ?'), params.push(Date.now() - q.since_days * 86_400_000));
@@ -413,9 +426,10 @@ export function registerRoutes(app: FastifyInstance) {
 
   // ---- status / settings / maintenance -------------------------------------
   app.get('/status', async (req) => {
-    const { since } = z.object({ since: z.coerce.number().optional() }).parse(req.query);
+    const { since, category } = z.object({ since: z.coerce.number().optional(), category: z.string().optional() }).parse(req.query);
+    const inCategory = categoryFilter(category);
     const newSince = since
-      ? (db.prepare(`SELECT COUNT(*) AS n FROM items WHERE created_at > ? AND state = 'new' AND published_at >= ?`).get(since, Date.now() - FEED_DAYS * 86_400_000) as { n: number }).n
+      ? (db.prepare(`SELECT COUNT(*) AS n FROM items i WHERE i.created_at > ? AND i.state = 'new' AND i.published_at >= ? AND ${inCategory.sql}`).get(since, Date.now() - FEED_DAYS * 86_400_000, ...inCategory.params) as { n: number }).n
       : 0;
     const totals = db.prepare('SELECT COUNT(*) AS n, MAX(created_at) AS newest FROM items').get() as { n: number; newest: number | null };
     const srcs = db.prepare('SELECT enabled, last_status, interval_min FROM sources').all() as any[];

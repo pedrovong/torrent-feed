@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
-import { api, ApiError, itemsQuery, type ItemsPage, type ListItem, type PollResponse, type Status } from '../api';
+import { api, ApiError, CATEGORIES, itemsQuery, type Category, type ItemsPage, type ListItem, type PollResponse, type Status } from '../api';
 import { ItemList } from '../components/ItemList';
 import { Menu, MenuButton } from '../components/Menu';
 import { Icon } from '../components/Icon';
@@ -25,7 +25,8 @@ function glow(items: ListItem[] = []): CSSProperties {
 }
 
 export function Feed() {
-  const { feedSort: sort, feedOrder: order, showShelf } = useConfig();
+  const { feedSort: sort, feedOrder: order, feedCategory, showShelf } = useConfig();
+  const category = feedCategory || 'All'; // 'All' leaves NSFW out; it only shows when picked.
   const [menuOpen, setMenuOpen] = useState(false);
   const [polling, setPolling] = useState(false);
   const [baseline, setBaseline] = useState<number | null>(null);
@@ -33,12 +34,12 @@ export function Feed() {
   const toast = useToast();
 
   const feed = useInfiniteQuery({
-    queryKey: ['items', 'feed', sort, order],
+    queryKey: ['items', 'feed', sort, order, category],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       api<ItemsPage>(
         itemsQuery({ // Picks are for deciding on, so what's already sent is left out.
-          state: sort === 'score' ? 'new' : 'new,sent', sort, order, since_days: 7, limit: 50, cursor: pageParam }),
+          state: sort === 'score' ? 'new' : 'new,sent', sort, order, category, since_days: 7, limit: 50, cursor: pageParam }),
         { signal },
       ),
     getNextPageParam: (p) => p.next_cursor ?? undefined,
@@ -49,19 +50,19 @@ export function Feed() {
 
   // Under the 'items' key so that sending or hiding something updates the shelf too.
   const popular = useInfiniteQuery({
-    queryKey: ['items', 'popular'],
+    queryKey: ['items', 'popular', category],
     enabled: showShelf && sort === 'date',
     initialPageParam: undefined,
-    queryFn: ({ signal }) => api<ItemsPage>(itemsQuery({ state: 'new', sort: 'seeders', since_days: 3, limit: 100 }), { signal }),
+    queryFn: ({ signal }) => api<ItemsPage>(itemsQuery({ state: 'new', sort: 'seeders', category, since_days: 3, limit: 100 }), { signal }),
     getNextPageParam: () => undefined,
     staleTime: 60_000,
   });
 
   const picks = useInfiniteQuery({
-    queryKey: ['items', 'picks'],
+    queryKey: ['items', 'picks', category],
     enabled: showShelf && sort === 'date',
     initialPageParam: undefined,
-    queryFn: ({ signal }) => api<ItemsPage>(itemsQuery({ state: 'new', sort: 'score', since_days: 7, limit: 60 }), { signal }),
+    queryFn: ({ signal }) => api<ItemsPage>(itemsQuery({ state: 'new', sort: 'score', category, since_days: 7, limit: 60 }), { signal }),
     getNextPageParam: () => undefined,
     staleTime: 60_000,
   });
@@ -70,8 +71,8 @@ export function Feed() {
   const hasPicks = new Set(forYou.map((i) => i.name)).size >= 3;
 
   const status = useQuery({
-    queryKey: ['status', baseline],
-    queryFn: () => api<Status>(`/status${baseline ? `?since=${baseline}` : ''}`),
+    queryKey: ['status', baseline, category],
+    queryFn: () => api<Status>(`/status${baseline ? `?since=${baseline}&category=${category}` : ''}`),
     refetchInterval: 30_000,
   });
 
@@ -122,6 +123,15 @@ export function Feed() {
       <Menu open={menuOpen} onClose={() => setMenuOpen(false)} onRefresh={() => void pollNow()} refreshing={polling} />
 
       <div className="sort-bar">
+        <label className="sort-pick glass">
+          <span>Show</span>
+          <select value={feedCategory} onChange={(e) => updateConfig({ feedCategory: e.target.value as Category | '' })} aria-label="Filter by category">
+            <option value="">All</option>
+            {CATEGORIES.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </label>
         <label className="sort-pick glass">
           <span>Sort</span>
           <select value={sort} onChange={(e) => {
@@ -175,6 +185,13 @@ export function Feed() {
       <div className="pad">
         {feed.isPending && !err ? (
           <SkeletonRows />
+        ) : items.length === 0 && !err && feedCategory ? (
+          <div className="empty">
+            <div>{feedCategory === 'Other' ? 'Nothing under Other' : `No ${feedCategory} items`} from the last 7 days.</div>
+            <button className="pill-btn" style={{ marginTop: 14 }} onClick={() => updateConfig({ feedCategory: '' })}>
+              Show all categories
+            </button>
+          </div>
         ) : items.length === 0 && !err ? (
           <div className="empty">
             <div>Nothing here.</div>

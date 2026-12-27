@@ -3,7 +3,7 @@
 A self-hosted web app (installable PWA) for triaging a feed of torrents with swipe gestures, plus the backend that ingests feeds and sends items to Transmission. Design reference: `design_handoff_torrent_feed/`.
 
 - **Swipe right** a row to send it to Transmission, **swipe left** to hide it, **tap** for details. Every action has an Undo toast.
-- **One card per episode or film**, with its poster, name and rating. Swiping sends the best-seeded release (hiding covers all of them); tap the card to pick another version and follow the download. On a computer the feed is a poster grid.
+- **One card per episode or film**, with its poster, name and rating. Swiping sends the best-seeded release (hiding covers all of them); tap the card to pick another version and follow the download. On a computer the feed is a poster grid. **Show** and **Sort** at the top pick a category and an order; both are remembered on each device. NSFW items (that category, or any source marked NSFW) only show when you pick **NSFW**; Search still finds them.
 - Names and artwork come from TVmaze and Wikipedia. The server looks up each show or film once and keeps the images; your devices never contact those sites. Titles that only NSFW sources list are not looked up until you open them.
 - **Backend** (Fastify + SQLite) polls your sources, dedupes by info hash, parses quality tags, serves the API and the built web app from one container.
 - **Sources**: Knaben JSON API and RSS / Atom / Torznab (Jackett, Prowlarr).
@@ -159,7 +159,7 @@ Everything else in the detail screen (stats, tags, info hash, magnet, download f
 
 ## API
 
-All under `/api`, `Authorization: Bearer <token>` (or a passkey session cookie plus an `x-torrent-feed` header on writes), errors as `{error:{code,message}}`. See `server/src/routes.ts` for the authoritative list; it follows the handoff spec (`/items`, `/items/:id`, `/items/:id/download|hide|restore`, `/images/:id`, `/sources[...]`, `/ingest/poll`, `/status`, `/settings`, `/maintenance/prune`) plus `POST /sources/test` for testing an unsaved feed and `POST /items/:id/refresh-details`. `/status?since=<ms>` returns `new_since`, which drives the "N new" pill (no SSE needed).
+All under `/api`, `Authorization: Bearer <token>` (or a passkey session cookie plus an `x-torrent-feed` header on writes), errors as `{error:{code,message}}`. See `server/src/routes.ts` for the authoritative list; it follows the handoff spec (`/items`, `/items/:id`, `/items/:id/download|hide|restore`, `/images/:id`, `/sources[...]`, `/ingest/poll`, `/status`, `/settings`, `/maintenance/prune`) plus `POST /sources/test` for testing an unsaved feed and `POST /items/:id/refresh-details`. `/status?since=<ms>` returns `new_since`, which drives the "N new" pill (no SSE needed); add `&category=` to count one category. For `/items` and `/status`, `category=All` leaves out NSFW and no category means everything.
 
 ## Notes and deviations from the handoff
 
