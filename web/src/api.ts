@@ -60,6 +60,8 @@ export interface ItemDetail extends ListItem {
   info_hash: string | null;
   magnet: string | null;
   details_url: string | null;
+  /** The plot, from the catalogue named in `catalogue`. */
+  summary: string[];
   description: string[];
   details_status: 'none' | 'pending' | 'ok' | 'failed';
   details_error: string | null;

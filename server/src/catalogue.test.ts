@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { alternateNames, cleanTitle, parseRelease } from './titleInfo.js';
+import { Pacer, RateLimited } from './wikimedia.js';
 import { mapCategory } from './normalize.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-catalogue-'));
@@ -89,6 +90,20 @@ describe('lookups', () => {
     expect(await tv('Unknown', ['Aru Bangumi'])).toMatchObject({ ref: 'tvmaze:7' });
   });
 
+  it('takes the film from the right year, with its plot', async () => {
+    const pages = [
+      { index: 1, pageid: 1, title: 'Twin (1980 film)', description: '1980 film', extract: 'Old one.' },
+      { index: 2, pageid: 2, title: 'Twin (2020 film)', description: '2020 film by X', extract: 'New one.', thumbnail: { source: 'https://img.example/t.jpg' } },
+    ];
+    const film = (query_year: number) => catalogue.lookupEntry({ kind: 'movie', query: 'Twin', query_year, alternates: [] }, async () => ({ batchcomplete: true, query: { pages } }));
+    expect(await film(2020)).toMatchObject({ ref: 'wikipedia:2', name: 'Twin', summary: '<p>New one.</p>', poster_url: 'https://img.example/t.jpg' });
+    expect(await film(1999)).toBeNull();
+    const reply = (json: object) => catalogue.lookupEntry({ kind: 'movie', query: 'Twin', query_year: 2020, alternates: [] }, async () => json);
+    expect(await reply({ batchcomplete: true })).toBeNull();
+    await expect(reply({ error: { code: 'ratelimited' } })).rejects.toThrow('ratelimited');
+    await expect(reply({ continue: { excontinue: 1 }, query: { pages: [{ index: 1, title: 'Twin (2020 film)' }] } })).rejects.toThrow('excontinue');
+  });
+
   it('picks the main colour of a poster, and none for a grey one', async () => {
     const png = (background: any) => sharp({ create: { width: 60, height: 90, channels: 3, background } }).png().toBuffer();
     expect(await catalogue.mainColor(await png({ r: 200, g: 40, b: 40 }))).toBe('0 80');
@@ -136,5 +151,36 @@ describe('items', () => {
     db.prepare('DELETE FROM items').run();
     catalogue.pruneTitles();
     expect(db.prepare('SELECT COUNT(*) AS n FROM titles').get()).toEqual({ n: 0 });
+  });
+});
+
+describe('staying within Wikipedia\'s limit', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('makes at most 10 requests in any minute', async () => {
+    const pacer = new Pacer();
+    const times: number[] = [];
+    for (let i = 0; i < 40; i++) void pacer.turn(i % 5 === 0).then(() => times.push(Date.now()));
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(times).toHaveLength(40);
+    for (const t of times) expect(times.filter((u) => u >= t && u < t + 60_000).length).toBeLessThanOrEqual(10);
+  });
+
+  it('lets an opened item go first, and waits out a refusal', async () => {
+    const pacer = new Pacer();
+    const done: string[] = [];
+    for (let i = 0; i < 5; i++) void pacer.turn().then(() => done.push('background'));
+    await vi.advanceTimersByTimeAsync(0);
+    void pacer.turn(true).then(() => done.push('opened'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toEqual(['background', 'background', 'opened']);
+
+    pacer.block(60);
+    await expect(pacer.turn(true)).rejects.toThrow(RateLimited);
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(done).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(done).toHaveLength(6);
   });
 });

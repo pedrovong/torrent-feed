@@ -169,6 +169,11 @@ if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.n
            ALTER TABLE items ADD COLUMN parsed_v INTEGER NOT NULL DEFAULT 0;`);
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_items_title ON items(title_key)');
+if (!(db.pragma('table_info(titles)') as Array<{ name: string }>).some((c) => c.name === 'summary')) {
+  db.exec('ALTER TABLE titles ADD COLUMN summary TEXT'); // sanitized HTML
+  // Look everything up again: for the summary, and because most films were given up on while Wikipedia was refusing us.
+  db.exec(`UPDATE titles SET status = 'none'`);
+}
 
 // A crash mid-fetch must not leave details stuck as pending forever.
 db.prepare(`UPDATE items SET details_status = 'none' WHERE details_status = 'pending'`).run();

@@ -2,10 +2,11 @@ import * as cheerio from 'cheerio';
 import { sanitizeDescription } from './detailParser.js';
 import type { Category } from './normalize.js';
 import { safeFetch } from './safeFetch.js';
+import { RateLimited, wikipedia } from './wikimedia.js';
 
 /**
- * Fallback for blocked or empty detail pages: work out which show or film a release is
- * and take the summary and poster from an open catalogue (TVmaze, Wikipedia; no keys).
+ * Works out which show or film a release is, and asks open catalogues about it
+ * (TVmaze, Wikipedia; no keys). catalogue.ts keeps the answers.
  */
 
 export interface Release {
@@ -114,13 +115,20 @@ export const key = (s: string) =>
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export async function getJson(url: string, retry = true): Promise<any> {
+export async function getJson(url: string, { urgent = false, retry = true } = {}): Promise<any> {
+  const paced = new URL(url).hostname === 'en.wikipedia.org';
+  if (paced) await wikipedia.turn(urgent);
   // Never pass a source's saved headers here: those cookies belong to the source site.
-  const res = await safeFetch(url, { headers: { accept: 'application/json', 'user-agent': 'TorrentFeed/0.1' }, maxBytes: 2 * 1024 * 1024, acceptType: (t) => t.includes('json') });
+  const res = await safeFetch(url, { headers: { accept: 'application/json', 'user-agent': 'TorrentFeed/0.1' }, maxBytes: 2 * 1024 * 1024 });
   if (res.status === 404) return null;
+  // Refusals are not JSON, so the status comes before the content type.
+  if (res.status === 429 && paced) {
+    wikipedia.block(res.retryAfter ?? 60);
+    throw new RateLimited('Wikipedia is limiting requests');
+  }
   if (res.status === 429 && retry) {
     await new Promise((r) => setTimeout(r, 5000));
-    return getJson(url, false);
+    return getJson(url, { urgent, retry: false });
   }
   if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
   return JSON.parse(res.body.toString('utf8'));
@@ -151,6 +159,8 @@ export async function findFilmPage(name: string, year: number, get: GetJson): Pr
     piprop: 'thumbnail', pithumbsize: '800', pilicense: 'any', pilimit: 'max',
   });
   const json = await get(`https://en.wikipedia.org/w/api.php?${params}`);
+  // Errors and half-finished answers also arrive as a normal reply. Taking one for "no such film" would hide it for a week.
+  if (!json?.batchcomplete) throw new Error(`Wikipedia gave no complete answer (${json?.error?.code ?? (Object.keys(json?.continue ?? {}).join() || 'empty')})`);
   const pages = ((json?.query?.pages ?? []) as any[]).sort((a, b) => a.index - b.index);
   const page = pages.find((p) => {
     const about = `${p.description ?? ''} ${String(p.extract ?? '').slice(0, 300)}`;
@@ -163,24 +173,19 @@ export async function findFilmPage(name: string, year: number, get: GetJson): Pr
 
 export const extractToHtml = (text: string) => text.split(/\n+/).filter(Boolean).map((p) => `<p>${escapeHtml(p)}</p>`).join('');
 
-async function lookupMovie(r: Release, get: GetJson): Promise<TitleInfo | null> {
-  const page = await findFilmPage(r.name, r.year!, get);
-  if (!page) return null;
-  return { description_html: extractToHtml(String(page.extract)), image_urls: page.thumbnail?.source ? [page.thumbnail.source] : [], source: 'Wikipedia' };
-}
-
 // Episodes and re-releases of one title arrive together; don't ask the catalogue again for each.
 const cache = new Map<string, { at: number; info: TitleInfo | null }>();
 const CACHE_MS = 12 * 3_600_000;
 const CACHE_MAX = 500;
 
-export async function lookupTitle(title: string, category: Category, get: GetJson = getJson): Promise<TitleInfo | null> {
+/** The episode's own summary, with the show's. Films need no such thing: catalogue.ts has theirs. */
+export async function lookupEpisode(title: string, category: Category, get: GetJson = (url) => getJson(url)): Promise<TitleInfo | null> {
   const r = parseRelease(title, category);
-  if (!r) return null;
-  const k = JSON.stringify([r.kind, key(r.name), r.year, r.season, r.episode]);
+  if (r?.kind !== 'tv') return null;
+  const k = JSON.stringify([key(r.name), r.year, r.season, r.episode]);
   const hit = cache.get(k);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.info;
-  const info = await (r.kind === 'tv' ? lookupTv(r, get) : lookupMovie(r, get));
+  const info = await lookupTv(r, get);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(k, { at: Date.now(), info });
   return info;

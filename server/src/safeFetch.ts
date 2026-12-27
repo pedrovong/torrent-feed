@@ -60,6 +60,8 @@ export interface SafeResponse {
   status: number;
   url: string;
   contentType: string;
+  /** Seconds to wait, when the server says so. */
+  retryAfter: number | null;
   body: Buffer;
 }
 
@@ -94,7 +96,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Pr
       throw new Error(`Unexpected content-type ${contentType || '(none)'}`);
     }
     const body = await readCapped(res, maxBytes);
-    return { status: res.status, url: url.toString(), contentType, body };
+    return { status: res.status, url: url.toString(), contentType, retryAfter: Number(res.headers.get('retry-after')) || null, body };
   }
   throw new Error('Too many redirects');
 }
