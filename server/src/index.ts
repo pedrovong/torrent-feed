@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
+import { authenticateSession, registerAuthRoutes, registerPublicAuthRoutes } from './auth.js';
 import { API_TOKEN, HOST, PORT, TOKEN_GENERATED, VERSION, WEB_DIR, DATA_DIR } from './config.js';
 import './db.js';
 import { startScheduler } from './ingest.js';
@@ -22,10 +23,14 @@ function tokenMatches(given: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+app.register(async (api) => registerPublicAuthRoutes(api), { prefix: '/api' });
+
 app.register(
   async (api) => {
-    api.addHook('onRequest', async (req) => {
+    api.addHook('onRequest', async (req, reply) => {
       if (req.url.startsWith('/api/health')) return;
+      // Before the failure limit, so wrong token guesses can't lock out a signed-in device.
+      if (authenticateSession(req, reply)) return;
       const now = Date.now();
       const f = failures.get(req.ip);
       if (f && f.resetAt > now && f.count >= MAX_FAILURES) throw new ApiError(429, 'rate_limited', 'Too many failed attempts, try again later');
@@ -42,6 +47,7 @@ app.register(
 
     api.get('/health', async () => ({ ok: true, version: VERSION }));
     registerRoutes(api);
+    registerAuthRoutes(api);
   },
   { prefix: '/api' },
 );

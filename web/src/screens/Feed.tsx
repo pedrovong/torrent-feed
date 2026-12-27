@@ -5,7 +5,6 @@ import { ItemList } from '../components/ItemList';
 import { Menu, MenuButton } from '../components/Menu';
 import { SkeletonRows } from '../components/SwipeRow';
 import { useToast } from '../components/Toast';
-import { navigate } from '../nav';
 import { updateConfig, useConfig, type FeedSort, type SortOrder } from '../store';
 
 const SORT_OPTIONS: Array<{ value: FeedSort; label: string; natural: SortOrder }> = [
@@ -123,11 +122,11 @@ export function Feed() {
       {err && !feed.isFetching && (
         <div className="banner" role="alert">
           <div>
-            <strong>{err.status === 401 ? 'Not signed in' : "Can't reach server"}</strong>
-            <span className="sub">{err.status === 401 ? 'Check the API token in Settings.' : err.message}</span>
+            <strong>Can't reach server</strong>
+            <span className="sub">{err.message}</span>
           </div>
-          <button className="pill-btn" onClick={() => (err.status === 401 ? navigate('settings') : feed.refetch())}>
-            {err.status === 401 ? 'Settings' : 'Retry'}
+          <button className="pill-btn" onClick={() => feed.refetch()}>
+            Retry
           </button>
         </div>
       )}

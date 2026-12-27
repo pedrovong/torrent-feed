@@ -826,6 +826,44 @@ a {
 .stack-gap > * + * {
   margin-top: 12px;
 }
+/* Sign-in */
+.signin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding-left: 32px;
+  padding-right: 32px;
+  text-align: center;
+}
+.signin > img {
+  border-radius: 18px;
+}
+.signin p {
+  margin: 0;
+  max-width: 320px;
+}
+.signin p:not(.hint):not(.signin-error) {
+  color: var(--sub);
+  font-size: 15px;
+}
+.signin form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.signin form,
+.signin .btn-main,
+.signin .btn-sec {
+  flex: none;
+  width: 100%;
+  max-width: 320px;
+}
+.signin-error {
+  color: var(--error);
+  font-weight: 600;
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
