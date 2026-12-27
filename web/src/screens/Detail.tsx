@@ -144,7 +144,7 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
         onPointerCancel={(e) => onUp(e, true)}
         onTransitionEnd={() => setSettle(false)}
       >
-        <button className="circle-btn detail-back" onClick={() => close('right')} aria-label="Back">
+        <button className="circle-btn glass detail-back" onClick={() => close('right')} aria-label="Back">
           <Icon name="back" />
         </button>
 
@@ -302,7 +302,7 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
 
         <div className="detail-bar">
           {sent ? (
-            <div className="btn-main sent" role="status">
+            <div className="btn-main sent glass" role="status">
               <span className="sent-fill" style={{ width: `${(progress?.percent ?? 0) * 100}%` }} />
               <span className="sent-label">
                 {progressText(progress)}
@@ -315,7 +315,7 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
               Download{item?.size_bytes ? <small>{formatSize(item.size_bytes)}</small> : null}
             </button>
           )}
-          <button className="btn-sec" disabled={!item} onClick={dismiss}>
+          <button className="btn-sec glass" disabled={!item} onClick={dismiss}>
             Hide
           </button>
         </div>

@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { navigate, type Screen } from '../nav';
 import { isDark, updateConfig, useConfig } from '../store';
 import { Icon, type IconName } from './Icon';
@@ -12,13 +13,12 @@ const ITEMS: Array<{ screen: Screen; label: string; icon: IconName }> = [
 
 interface MenuProps {
   open: boolean;
-  current: Screen;
   onClose: () => void;
   onRefresh?: () => void;
   refreshing?: boolean;
 }
 
-export function Menu({ open, current, onClose, onRefresh, refreshing }: MenuProps) {
+export function Menu({ open, onClose, onRefresh, refreshing }: MenuProps) {
   const { theme } = useConfig();
   const dark = isDark(theme);
   const tabIndex = open ? 0 : -1;
@@ -26,25 +26,7 @@ export function Menu({ open, current, onClose, onRefresh, refreshing }: MenuProp
   return (
     <>
       {open && <div className="scrim clear" onClick={onClose} />}
-      <div className={`menu${open ? ' open' : ''}`} role="menu" aria-hidden={!open}>
-        <div className="menu-nav">
-          {ITEMS.map((m) => (
-            <button
-              key={m.screen}
-              role="menuitem"
-              tabIndex={tabIndex}
-              className={`menu-item${m.screen === current ? ' cur' : ''}`}
-              onClick={() => {
-                onClose();
-                if (m.screen !== current) navigate(m.screen);
-              }}
-            >
-              <Icon name={m.icon} />
-              {m.label}
-            </button>
-          ))}
-          <hr />
-        </div>
+      <div className={`menu glass${open ? ' open' : ''}`} role="menu" aria-hidden={!open}>
         {onRefresh && (
           <button
             role="menuitem"
@@ -79,24 +61,32 @@ export function Menu({ open, current, onClose, onRefresh, refreshing }: MenuProp
 
 export function MenuButton({ onClick }: { onClick: () => void }) {
   return (
-    <button className="circle-btn" onClick={onClick} aria-label="Menu" aria-haspopup="menu">
+    <button className="circle-btn glass" onClick={onClick} aria-label="Menu" aria-haspopup="menu">
       <Icon name="more" />
     </button>
   );
 }
 
-/** Links across the top on wide screens; phones use the menu. */
-export function TopNav({ current }: { current: Screen }) {
+const TABS = ITEMS.filter((m) => m.screen !== 'search');
+
+/**
+ * Floating glass navigation: a tab bar with a separate search button at the bottom of a phone,
+ * one bar across the top on wide screens.
+ */
+export function Nav({ current }: { current: Screen }) {
+  const at = TABS.findIndex((t) => t.screen === current);
+  const link = (m: (typeof ITEMS)[number], className = '') => (
+    <button key={m.screen} className={`${className}${m.screen === current ? ' cur' : ''}`} aria-current={m.screen === current ? 'page' : undefined} onClick={() => navigate(m.screen)}>
+      <Icon name={m.icon} size={22} />
+      <span>{m.label}</span>
+    </button>
+  );
   return (
-    <nav className="topnav" aria-label="Main">
-      <div className="topnav-in">
-        <img src="/icon.svg" alt="" width={28} height={28} />
-        {ITEMS.map((m) => (
-          <button key={m.screen} className={m.screen === current ? 'cur' : ''} aria-current={m.screen === current ? 'page' : undefined} onClick={() => navigate(m.screen)}>
-            {m.label}
-          </button>
-        ))}
+    <nav className="nav" aria-label="Main">
+      <div className={`tabs glass${at < 0 ? ' none' : ''}`} style={{ '--n': TABS.length, '--at': Math.max(at, 0) } as CSSProperties}>
+        {TABS.map((m) => link(m))}
       </div>
+      {link(ITEMS.find((m) => m.screen === 'search')!, 'nav-search glass')}
     </nav>
   );
 }

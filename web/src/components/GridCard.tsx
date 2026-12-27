@@ -21,7 +21,7 @@ export const GridCard = memo(function GridCard({ card, progress, onOpen, onSend,
             <Icon name="download" size={17} /> Download
           </button>
         )}
-        <button onClick={() => onHide(card)} aria-label="Hide" title="Hide">
+        <button className="glass" onClick={() => onHide(card)} aria-label="Hide" title="Hide">
           <Icon name="hide" size={17} />
         </button>
       </div>

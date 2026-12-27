@@ -24,7 +24,6 @@
   --sub: #62646f;
   --chip: #e2e4ea;
   --line: rgba(12, 14, 24, 0.1);
-  --bar: rgba(241, 242, 245, 0.86);
   --solid: #15161b;
   --on-solid: #ffffff;
   --accent: #17794c;
@@ -33,8 +32,6 @@
   --warn: #96650a;
   --neutral: #6b7080;
   --error: #c9302f;
-  --toast-bg: #1f2128;
-  --toast-action: #6fe0aa;
   --cat-tv: #3f78c9;
   --cat-anime: #c74a83;
   --cat-movies: #c85a31;
@@ -42,6 +39,13 @@
   --cat-linux: #a87420;
   --cat-other: #6d7180;
   --tint-row: 11%;
+  --glass: rgba(255, 255, 255, 0.52);
+  --glass-press: rgba(20, 22, 34, 0.1);
+  --glass-shine: rgba(255, 255, 255, 0.95);
+  --glass-shine-low: rgba(255, 255, 255, 0.6);
+  --glass-edge: rgba(24, 28, 48, 0.16);
+  --glass-shadow: 0 8px 28px rgba(24, 28, 48, 0.16);
+  --glow: 26%;
   --shadow: 0 16px 48px rgba(20, 22, 40, 0.2);
 
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, Roboto, 'Segoe UI', sans-serif;
@@ -62,8 +66,7 @@
     --sub: #a2a3ae;
     --chip: #23252d;
     --line: rgba(255, 255, 255, 0.08);
-    --bar: rgba(13, 14, 18, 0.82);
-    --solid: #f4f2ed;
+      --solid: #f4f2ed;
     --on-solid: #121317;
     --accent: #4fce92;
     --accent-tint: rgba(79, 206, 146, 0.14);
@@ -78,6 +81,13 @@
     --cat-linux: #c08a2b;
     --cat-other: #737785;
     --tint-row: 17%;
+  --glass: rgba(52, 55, 68, 0.42);
+  --glass-press: rgba(255, 255, 255, 0.15);
+  --glass-shine: rgba(255, 255, 255, 0.42);
+  --glass-shine-low: rgba(255, 255, 255, 0.16);
+  --glass-edge: rgba(0, 0, 0, 0.55);
+  --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.42);
+  --glow: 30%;
     --shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
     color-scheme: dark;
   }
@@ -90,7 +100,6 @@
   --sub: #a2a3ae;
   --chip: #23252d;
   --line: rgba(255, 255, 255, 0.08);
-  --bar: rgba(13, 14, 18, 0.82);
   --solid: #f4f2ed;
   --on-solid: #121317;
   --accent: #4fce92;
@@ -106,6 +115,13 @@
   --cat-linux: #c08a2b;
   --cat-other: #737785;
   --tint-row: 17%;
+  --glass: rgba(52, 55, 68, 0.42);
+  --glass-press: rgba(255, 255, 255, 0.15);
+  --glass-shine: rgba(255, 255, 255, 0.42);
+  --glass-shine-low: rgba(255, 255, 255, 0.16);
+  --glass-edge: rgba(0, 0, 0, 0.55);
+  --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.42);
+  --glow: 30%;
   --shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
   color-scheme: dark;
 }
@@ -158,6 +174,48 @@ a {
   outline-offset: 2px;
 }
 
+/*
+ * Glass, for controls and navigation that float over content (never for the content itself).
+ * Browsers can't bend what is behind an element the way iOS does, so the edge does the work:
+ * a bright rim lit from the top left, a fainter one opposite, and a dark outline.
+ */
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(8px) saturate(1.8) brightness(var(--glass-lift, 1.06));
+  backdrop-filter: blur(8px) saturate(1.8) brightness(var(--glass-lift, 1.06));
+  box-shadow:
+    inset 0.8px 1px 0.5px -0.2px var(--glass-shine),
+    inset -0.8px -1px 0.5px -0.2px var(--glass-shine-low),
+    inset 0 0 10px rgba(255, 255, 255, 0.05),
+    0 0 0 0.5px var(--glass-edge),
+    var(--glass-shadow);
+}
+/* These carry sentences and sit over text, so they are a little less clear. */
+.toast.glass,
+.menu.glass {
+  background: color-mix(in oklab, var(--raise) 72%, transparent);
+}
+button.glass,
+.sort-pick.glass {
+  transition: transform 0.25s var(--ease), background 0.2s;
+}
+button.glass:active {
+  transform: scale(1.06);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .glass {
+    background: var(--raise);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* Without backdrop blur, see-through text would be unreadable. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--raise);
+  }
+}
+
 /* App shell: a phone-width column; the feed and search widen to a grid from 900px */
 #root {
   min-height: 100dvh;
@@ -167,12 +225,96 @@ a {
   max-width: 640px;
   margin: 0 auto;
   padding-top: var(--safe-top);
-  padding-bottom: calc(24px + var(--safe-bottom));
+  padding-bottom: calc(110px + var(--safe-bottom));
   min-height: 100dvh;
   position: relative;
+  isolation: isolate;
 }
-.topnav {
-  display: none;
+.ambient::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  /* The whole window, not just the page's column. */
+  left: calc(50% - 50vw);
+  width: 100vw;
+  height: 620px;
+  pointer-events: none;
+  background:
+    radial-gradient(70% 60% at 12% 0%, color-mix(in oklab, var(--glow-a, transparent) var(--glow), transparent), transparent),
+    radial-gradient(75% 70% at 95% 22%, color-mix(in oklab, var(--glow-b, transparent) var(--glow), transparent), transparent);
+}
+
+/* Floating navigation */
+.nav {
+  position: fixed;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 34px 20px max(16px, calc(var(--safe-bottom) - 4px));
+  /* Content fades out as it slides under the bar. */
+  background: linear-gradient(to top, color-mix(in oklab, var(--bg) 70%, transparent), transparent);
+  pointer-events: none;
+}
+.nav > * {
+  pointer-events: auto;
+}
+.tabs {
+  position: relative;
+  flex: 1;
+  max-width: 340px;
+  display: flex;
+  padding: 4px;
+  border-radius: 999px;
+}
+.tabs::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--n));
+  border-radius: 999px;
+  background: var(--glass-press);
+  box-shadow: inset 0.6px 0.8px 0.5px -0.2px var(--glass-shine-low);
+  transform: translateX(calc(100% * var(--at)));
+  transition: transform 0.4s cubic-bezier(0.3, 1.35, 0.5, 1), opacity 0.2s;
+}
+.tabs.none::before {
+  opacity: 0;
+}
+.tabs button {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.nav-search {
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.nav-search.cur {
+  color: var(--accent);
+}
+@media (max-width: 899px) {
+  .nav-search span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }
 
 /* Headers */
@@ -215,11 +357,13 @@ a {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: var(--chip);
   color: var(--fg);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+.page-head {
+  padding-top: 18px;
 }
 .back {
   display: inline-flex;
@@ -243,7 +387,7 @@ a {
 .chips {
   display: flex;
   gap: 8px;
-  padding: 0 16px 10px;
+  padding: 4px 16px 14px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -256,8 +400,7 @@ a {
   font-weight: 600;
   padding: 7px 14px;
   border-radius: 999px;
-  background: var(--chip);
-  color: var(--sub);
+  color: var(--fg);
   white-space: nowrap;
 }
 .chip.on {
@@ -272,7 +415,6 @@ a {
   gap: 8px;
 }
 .sort-dir {
-  background: var(--chip);
   color: var(--fg);
   border-radius: 999px;
   width: 34px;
@@ -286,7 +428,6 @@ a {
   font-size: 13px;
   font-weight: 600;
   color: var(--sub);
-  background: var(--chip);
   border-radius: 999px;
   padding: 6px 12px;
 }
@@ -312,7 +453,7 @@ a {
 }
 .group {
   background: var(--card);
-  border-radius: 16px;
+  border-radius: 22px;
   overflow: hidden;
 }
 .group > * + * {
@@ -388,7 +529,7 @@ a {
   display: block;
   width: 100%;
   background: var(--card);
-  border-radius: 16px;
+  border-radius: 999px;
   padding: 14px;
   text-align: center;
   font-size: 15px;
@@ -415,12 +556,12 @@ a {
 }
 .switch {
   flex: none;
-  width: 51px;
-  height: 31px;
+  width: 60px;
+  height: 30px;
   border-radius: 999px;
   background: var(--chip);
   position: relative;
-  transition: background 0.2s;
+  transition: background 0.25s;
 }
 .switch.on {
   background: var(--accent);
@@ -428,17 +569,17 @@ a {
 .switch::after {
   content: '';
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 27px;
-  height: 27px;
-  border-radius: 50%;
+  top: 3px;
+  left: 3px;
+  width: 36px;
+  height: 24px;
+  border-radius: 999px;
   background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.2s;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  transition: transform 0.3s cubic-bezier(0.3, 1.3, 0.5, 1);
 }
 .switch.on::after {
-  transform: translateX(20px);
+  transform: translateX(18px);
 }
 
 /* Artwork */
@@ -465,7 +606,7 @@ a {
   position: relative;
   flex: none;
   aspect-ratio: 2 / 3;
-  border-radius: 8px;
+  border-radius: 12px;
   overflow: hidden;
   background: color-mix(in oklab, var(--tint, var(--chip)) 30%, var(--card));
   box-shadow: inset 0 0 0 1px var(--line);
@@ -534,7 +675,7 @@ a {
   position: relative;
   min-height: 0;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 20px;
 }
 .row-bg {
   position: absolute;
@@ -575,7 +716,7 @@ a {
   align-items: center;
   gap: 14px;
   padding: 9px 14px 9px 9px;
-  border-radius: 14px;
+  border-radius: 20px;
   background: linear-gradient(100deg, color-mix(in oklab, var(--tint, var(--card)) var(--tint-row), var(--card)), var(--card) 72%);
   touch-action: pan-y;
   user-select: none;
@@ -717,7 +858,7 @@ a {
   flex: none;
   width: min(74vw, 300px);
   aspect-ratio: 16 / 9.4;
-  border-radius: 14px;
+  border-radius: 22px;
   overflow: hidden;
   scroll-snap-align: start;
   text-align: left;
@@ -800,7 +941,9 @@ a {
   left: 8px;
   padding: 3px 8px 3px 6px;
   border-radius: 999px;
-  background: rgba(10, 11, 15, 0.78);
+  /* Glass look without the blur: a grid shows dozens of these at once. */
+  background: rgba(22, 24, 32, 0.74);
+  box-shadow: inset 0.6px 0.8px 0.5px -0.2px rgba(255, 255, 255, 0.45), inset -0.6px -0.8px 0.5px -0.2px rgba(255, 255, 255, 0.18);
   pointer-events: none;
   --accent: #6fe0aa;
   --warn: #f0bf62;
@@ -824,6 +967,11 @@ a {
   pointer-events: none;
   transition: opacity 0.15s;
 }
+.grid-actions .glass {
+  --glass: rgba(40, 43, 54, 0.45);
+  --glass-shine: rgba(255, 255, 255, 0.5);
+  --glass-shine-low: rgba(255, 255, 255, 0.2);
+}
 .grid-actions button {
   display: flex;
   align-items: center;
@@ -831,10 +979,9 @@ a {
   gap: 6px;
   height: 38px;
   padding: 0 11px;
-  border-radius: 10px;
+  border-radius: 999px;
   font-size: 13px;
   font-weight: 650;
-  background: #2b2d36;
   color: #fff;
 }
 .grid-actions button:first-child:not(:last-child) {
@@ -927,13 +1074,11 @@ a {
 }
 .new-pill button {
   pointer-events: auto;
-  background: var(--solid);
-  color: var(--on-solid);
+  color: var(--fg);
   font-weight: 600;
   font-size: 13px;
   padding: 8px 16px;
   border-radius: 999px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
 }
 
 /* Menu */
@@ -952,9 +1097,7 @@ a {
   top: calc(78px + var(--safe-top));
   right: 16px;
   width: 230px;
-  border-radius: 18px;
-  background: var(--raise);
-  box-shadow: var(--shadow), inset 0 0 0 1px var(--line);
+  border-radius: 24px;
   padding: 6px;
   transform-origin: right top;
   transition: all 0.2s var(--ease);
@@ -975,7 +1118,7 @@ a {
   gap: 12px;
   width: 100%;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 18px;
   font-size: 15px;
   font-weight: 600;
   text-align: left;
@@ -983,17 +1126,8 @@ a {
 .menu-item .icon {
   color: var(--sub);
 }
-.menu-item.cur {
-  background: color-mix(in oklab, var(--fg) 9%, transparent);
-}
-.menu-item.cur .icon {
-  color: var(--fg);
-}
-.menu hr {
-  border: 0;
-  height: 1px;
-  background: var(--line);
-  margin: 6px 8px;
+.menu-item:hover {
+  background: var(--glass-press);
 }
 
 /* Toast */
@@ -1005,19 +1139,18 @@ a {
   transform: translateX(-50%);
   width: max-content;
   max-width: calc(100vw - 32px);
-  background: var(--toast-bg);
-  color: #fff;
+  color: var(--fg);
   font-size: 14px;
-  border-radius: 16px;
-  padding: 12px 16px;
+  font-weight: 500;
+  border-radius: 999px;
+  padding: 13px 20px;
   display: flex;
   align-items: center;
   gap: 16px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   animation: toast-in 0.2s ease-out;
 }
 .toast button {
-  color: var(--toast-action);
+  color: var(--accent);
   font-weight: 600;
 }
 @keyframes toast-in {
@@ -1065,8 +1198,8 @@ a {
   z-index: 2;
   top: calc(12px + var(--safe-top));
   left: 12px;
-  background: rgba(13, 14, 18, 0.62);
-  color: #fff;
+  width: 44px;
+  height: 44px;
 }
 .detail-scroll {
   flex: 1;
@@ -1078,11 +1211,10 @@ a {
   padding-top: 140px;
 }
 .detail-body {
-  padding: 14px 16px 28px;
+  padding: 14px 16px calc(120px + var(--safe-bottom));
 }
 .hero {
   position: relative;
-  overflow: hidden;
   padding: calc(72px + var(--safe-top)) 16px 4px;
   background: linear-gradient(to bottom, color-mix(in oklab, var(--tint) 40%, var(--bg)), var(--bg));
 }
@@ -1090,6 +1222,7 @@ a {
   padding-top: calc(190px + var(--safe-top));
 }
 .hero-bg {
+  overflow: hidden;
   bottom: auto;
   height: calc(300px + var(--safe-top));
   mask-image: linear-gradient(to bottom, #000 45%, transparent);
@@ -1142,7 +1275,7 @@ a {
 }
 .versions {
   background: var(--card);
-  border-radius: 14px;
+  border-radius: 20px;
   overflow: hidden;
 }
 .version {
@@ -1223,7 +1356,7 @@ a {
 .folds {
   margin-top: 26px;
   background: var(--card);
-  border-radius: 14px;
+  border-radius: 20px;
 }
 .fold + .fold {
   border-top: 1px solid var(--line);
@@ -1343,12 +1476,16 @@ a {
   opacity: 1;
 }
 .detail-bar {
-  flex: none;
+  position: absolute;
+  inset: auto 0 0;
   display: flex;
   gap: 10px;
-  padding: 12px 16px calc(14px + var(--safe-bottom));
-  background: var(--bg);
-  border-top: 1px solid var(--line);
+  padding: 40px 16px max(16px, calc(var(--safe-bottom) - 2px));
+  background: linear-gradient(to top, color-mix(in oklab, var(--bg) 80%, transparent), transparent);
+  pointer-events: none;
+}
+.detail-bar > * {
+  pointer-events: auto;
 }
 .btn-main {
   flex: 1;
@@ -1356,9 +1493,9 @@ a {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 52px;
-  padding: 12px 15px;
-  border-radius: 14px;
+  min-height: 54px;
+  padding: 12px 18px;
+  border-radius: 999px;
   background: var(--solid);
   color: var(--on-solid);
   font-size: 16px;
@@ -1372,7 +1509,6 @@ a {
 .btn-main.sent {
   position: relative;
   overflow: hidden;
-  background: var(--accent-tint);
   color: var(--fg);
 }
 .sent-fill {
@@ -1391,10 +1527,9 @@ a {
   opacity: 0.6;
 }
 .btn-sec {
-  width: 96px;
-  min-height: 52px;
-  border-radius: 14px;
-  background: var(--chip);
+  width: 100px;
+  min-height: 54px;
+  border-radius: 999px;
   font-size: 16px;
   font-weight: 600;
 }
@@ -1407,8 +1542,8 @@ a {
   background: var(--chip);
   border: 0;
   outline: 0;
-  border-radius: 12px;
-  padding: 11px 14px;
+  border-radius: 999px;
+  padding: 12px 18px;
   font-size: 16px;
 }
 .search-wrap {
@@ -1517,47 +1652,42 @@ a {
 
 /* Wide screens: a top bar, the poster grid, and details in a side panel */
 @media (min-width: 900px) {
-  .only-phone {
-    display: none;
-  }
-  .topnav {
-    display: block;
-    position: sticky;
+  .nav {
     top: 0;
-    z-index: 10;
-    background: var(--bar);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border-bottom: 1px solid var(--line);
+    bottom: auto;
+    justify-content: center;
+    gap: 10px;
+    padding: 14px 32px 30px;
+    background: linear-gradient(to bottom, color-mix(in oklab, var(--bg) 60%, transparent), transparent);
   }
-  .topnav-in {
-    max-width: 1360px;
-    margin: 0 auto;
-    padding: 10px 32px;
+  .tabs {
+    flex: none;
+    width: 330px;
+  }
+  .tabs button,
+  .nav-search {
+    flex-direction: row;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 0;
+    font-size: 14px;
+  }
+  .nav .icon {
+    width: 18px;
+    height: 18px;
+  }
+  .nav-search {
     display: flex;
     align-items: center;
-    gap: 6px;
-  }
-  .topnav img {
-    border-radius: 7px;
-    margin-right: 10px;
-  }
-  .topnav button {
-    padding: 8px 14px;
+    width: auto;
+    height: auto;
+    padding: 0 18px;
     border-radius: 999px;
-    font-size: 14px;
     font-weight: 600;
-    color: var(--sub);
-  }
-  .topnav button:hover {
-    color: var(--fg);
-  }
-  .topnav button.cur {
-    background: var(--chip);
-    color: var(--fg);
   }
   .screen {
-    padding-top: 20px;
+    padding-top: 84px;
+    padding-bottom: 40px;
   }
   .screen.wide {
     max-width: 1360px;
@@ -1568,11 +1698,8 @@ a {
     max-width: 560px;
   }
   .menu {
-    top: 84px;
+    top: 152px;
     right: 32px;
-  }
-  .menu-nav {
-    display: none;
   }
   .title.feed {
     font-size: 52px;
@@ -1606,10 +1733,13 @@ a {
   .scrim.detail-scrim {
     display: block;
   }
+  /* The panel floats inside the window, its corners following the window's. */
   .detail {
-    left: auto;
+    inset: 14px 14px 14px auto;
     width: 580px;
-    box-shadow: var(--shadow);
+    border-radius: 26px;
+    overflow: hidden;
+    box-shadow: var(--shadow), inset 0 0 0 1px var(--line);
   }
   .detail-body,
   .hero {
@@ -1629,7 +1759,7 @@ a {
     font-size: 36px;
   }
   .detail-bar {
-    padding: 14px 28px;
+    padding: 44px 24px 22px;
   }
 }
 
