@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { api, type ItemDetail, type ListItem, type ServerSettings } from '../api';
 import { useItemActions } from '../actions';
 import { LazyImage, Poster } from '../components/Art';
-import { formatEta, progressText, useDownloads } from '../components/Downloads';
+import { SentTag, formatEta, progressText, sentClass, useDownloads } from '../components/Downloads';
 import { Icon } from '../components/Icon';
 import { Seeders } from '../components/SwipeRow';
 import { useToast } from '../components/Toast';
@@ -307,10 +307,10 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
 
         <div className="detail-bar">
           {sent ? (
-            <div className="btn-main sent glass" role="status">
+            <div className={`btn-main${sentClass(true, progress)}`} role="status">
               <span className="sent-fill" style={{ width: `${(progress?.percent ?? 0) * 100}%` }} />
               <span className="sent-label">
-                {progressText(progress)}
+                {progress ? progressText(progress) : 'Sent to Transmission'}
                 {progress?.state === 'downloading' && formatEta(progress.eta) && <small>{formatEta(progress.eta)}</small>}
               </span>
             </div>
@@ -369,7 +369,7 @@ function Versions({ item, selected, onSelect, all, onAll }: { item: ItemDetail; 
               <span className="version-raw">{r.title}</span>
             </span>
             <span className="version-side">
-              {r.state === 'sent' ? <span className="seed">Sent</span> : <Seeders n={r.seeders} />}
+              {r.state === 'sent' ? <SentTag /> : <Seeders n={r.seeders} />}
               <span>{formatSize(r.size_bytes)}</span>
             </span>
           </button>
