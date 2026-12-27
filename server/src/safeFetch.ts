@@ -49,6 +49,8 @@ export interface SafeFetchOptions {
   headers?: Record<string, string>;
   /** Extra headers (cookies and the like) sent only to these sites, also after a redirect. */
   siteHeaders?: { headers: Record<string, string>; sites: string[] };
+  /** Sent as a JSON POST. Use with `maxRedirects: 0`. */
+  json?: unknown;
   timeoutMs?: number;
   maxBytes?: number;
   maxRedirects?: number;
@@ -80,7 +82,8 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Pr
       dispatcher: ALLOW_PRIVATE_HOSTS ? undefined : publicOnly,
       redirect: 'manual',
       signal: deadline,
-      headers: { 'user-agent': 'Mozilla/5.0 (compatible; TorrentFeed/0.1)', accept: '*/*', ...lowerKeys(opts.headers), ...lowerKeys(extra) },
+      ...(opts.json === undefined ? {} : { method: 'POST', body: JSON.stringify(opts.json) }),
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; TorrentFeed/0.1)', accept: '*/*', ...(opts.json === undefined ? {} : { 'content-type': 'application/json' }), ...lowerKeys(opts.headers), ...lowerKeys(extra) },
     }).catch((e: Error) => {
       // undici reports every connection problem as "fetch failed"; the cause says why.
       throw new Error((e.cause as Error | undefined)?.message || e.message);

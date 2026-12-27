@@ -180,10 +180,13 @@ if ((db.pragma('user_version', { simple: true }) as number) < 1) {
   db.exec(`UPDATE titles SET status = 'none' WHERE kind = 'movie'`);
   db.pragma('user_version = 1');
 }
-// Opened before performer photos existed: read them again when next opened.
-if ((db.pragma('user_version', { simple: true }) as number) < 2) {
+/** After a new source of images: NSFW items without one, or with only a performer's photo, are read again when next opened. */
+export function rereadNsfw(): void {
   db.exec(`UPDATE items AS i SET details_status = 'none' WHERE details_status = 'ok' AND ${IS_NSFW}
-           AND NOT EXISTS (SELECT 1 FROM item_images m WHERE m.item_id = i.id AND m.status = 'ok')`);
+           AND (i.poster_source IS NOT NULL OR NOT EXISTS (SELECT 1 FROM item_images m WHERE m.item_id = i.id AND m.status = 'ok'))`);
+}
+if ((db.pragma('user_version', { simple: true }) as number) < 2) {
+  rereadNsfw();
   db.pragma('user_version = 2');
 }
 
@@ -201,6 +204,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   prune_days: '30',
   auto_prune: '0',
   prefetch_details: '0',
+  stashdb_key: '',
 };
 
 export function getSetting(key: string): string {

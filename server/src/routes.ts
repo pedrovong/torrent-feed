@@ -3,10 +3,11 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BUILD_SHA, IMAGES_DIR, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, VERSION } from './config.js';
-import { db, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
+import { db, rereadNsfw, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
 import { artFile, GROUP_KEY, ensureTitle, itemTitle, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { htmlToParagraphs, saysMoreThanTitle } from './detailParser.js';
+import { checkStashKey, stashConfigured, StashKeyRejected } from './stashdb.js';
 import { nextPollAt, pollAll, pollSource, prune, dueAt, refileSource } from './ingest.js';
 import { CATEGORIES } from './normalize.js';
 import { registerPickRoutes } from './picks/routes.js';
@@ -208,7 +209,9 @@ export function registerRoutes(app: FastifyInstance) {
     if (!row) throw new ApiError(404, 'not_found', 'Item not found');
 
     // 'ok' with an error means we made do without the uploader's page; it may be there by now.
-    const retryAfter = row.details_status === 'failed' ? 10 * 60_000 : row.details_status === 'ok' && row.details_error ? 2 * 3_600_000 : Infinity;
+    // StashDB often gets a scene days after its release.
+    const wantsCover = row.nsfw && stashConfigured() && !row.poster_source?.startsWith('StashDB') && (row.poster_source || !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id));
+    const retryAfter = row.details_status === 'failed' ? 10 * 60_000 : row.details_status === 'ok' && row.details_error ? 2 * 3_600_000 : wantsCover ? 12 * 3_600_000 : Infinity;
     const stale = Date.now() - (row.details_fetched_at ?? 0) > retryAfter;
     if (row.details_status === 'pending') enqueueDetails(id, { first: true });
     if (row.details_status === 'none' || stale) {
@@ -462,6 +465,7 @@ export function registerRoutes(app: FastifyInstance) {
     prune_days: Number(getSetting('prune_days')),
     auto_prune: getSetting('auto_prune') === '1',
     prefetch_details: getSetting('prefetch_details') === '1',
+    stashdb_key_set: !!getSetting('stashdb_key'),
   });
 
   app.get('/settings', async () => settingsOut());
@@ -477,12 +481,20 @@ export function registerRoutes(app: FastifyInstance) {
         prune_days: z.number().int().min(1).max(3650).optional(),
         auto_prune: z.boolean().optional(),
         prefetch_details: z.boolean().optional(),
+        stashdb_key: z.string().trim().max(2000).regex(/^[\w.-]*$/, 'That does not look like a StashDB key').optional(), // omit to keep, send "" to clear
       })
       .parse(req.body);
+    if (b.stashdb_key) {
+      await checkStashKey(b.stashdb_key).catch((e: Error) => {
+        if (e instanceof StashKeyRejected) throw new ApiError(400, 'bad_request', `${e.message}. Copy it again from your StashDB profile.`);
+        throw new ApiError(502, 'stashdb_unreachable', `Not saved, because the key couldn't be checked: ${e.message}`);
+      });
+    }
     for (const [k, v] of Object.entries(b)) {
       if (v === undefined || !(k in SETTING_DEFAULTS)) continue;
       setSetting(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v));
     }
+    if (b.stashdb_key) rereadNsfw();
     return settingsOut();
   });
 

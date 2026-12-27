@@ -1,34 +1,21 @@
-import { describe, expect, it } from 'vitest';
-import { parsePerformer, performerNames } from './performers.js';
+import { expect, it, vi } from 'vitest';
 
-describe('names in a title', () => {
-  it.each([
-    ['SomeSite 26 12 27 Jane Doe XXX 480p MP4-XXX [XC]', ['Jane Doe']],
-    ['SomeSite 26 12 27 Jane Doe And Ann Lee XXX 1080p MP', ['Jane Doe', 'Ann Lee']],
-    ['[SomeSite] Jane Doe Goes To Town (26.12.26)[720p][x264].mp4', ['Jane Doe', 'Jane Doe Goes']],
-    ['[SomeSite] Jane Doe, Ann Lee &amp; May Fox Playhouse (26.12.26)[720p].mp4', ['Jane Doe', 'Ann Lee', 'May Fox Playhouse', 'May Fox']],
-    ["Jane Doe - A bet's a bet [MP4-1080p]", ['Jane Doe']],
-    ['Some Compilation 4 (2026)', []],
-    ['[Circle (Artist Name)] Some Title [English].zip', []],
-    ['[Artist AI Works] Some Character (Some Show)', []],
-    ['[作者] Some Title', []],
-  ])('%s', (title, names) => expect(performerNames(title)).toEqual(names));
-});
+vi.stubEnv('DATA_DIR', '/tmp/tf-performers-test');
+const { matchPerformers, readPerformers } = await import('./performers.js');
 
-describe('performer pages', () => {
-  const page = (age: string, professions: string, href = '/pics/Jane%20Doe.jpg') => `<h1>Jane Doe</h1><div id="profimg"><a class="img" href="${href}"></a></div>
-    <div class="info-item"><span class="label">Age:</span> <span class="value">${age}</span></div>
-    <div class="info-item"><span class="label">Professions:</span> <span class="value">${professions}</span></div>`;
+const person = (names: string, file: string) => ({ names: { value: names }, img: { value: `http://commons.wikimedia.org/wiki/Special:FilePath/${file}` } });
+const people = readPerformers({ results: { bindings: [person('Jane Doe|Janey|Jane D. Doe', 'Jane%20Doe.jpg'), person('Ann Lee', 'b.jpg'), person('Ann Lee Fox', 'c.jpg')] } });
 
-  it('takes the profile photo of an adult performer', () => {
-    expect(parsePerformer(page('30 years old', 'Porn Star'))).toEqual({ name: 'Jane Doe', image_url: 'https://www.babepedia.com/pics/Jane%20Doe.jpg' });
-  });
+it.each([
+  ['SomeSite 26 12 27 Jane Doe And Ann Lee XXX 1080p MP', ['Jane Doe', 'Ann Lee']],
+  ['Some.Words.First.Ann.Lee.Fox.In.Town - MP4 HD', ['Ann Lee Fox']],
+  ['[SomeSite] Jane Doe &amp; Jane D. Doe (26.12.26)[720p].mp4', ['Jane Doe']],
+  ['Janey At Home XXX', []],
+  ['Janet Doe XXX', []],
+  ['[Circle (Ann Lee)] Some Title [English].zip', []],
+  ['[Ann Lee AI] Some Character', []],
+])('finds performers in %s', (title, names) => expect(matchPerformers(title, people).map((p) => p.name)).toEqual(names));
 
-  it('takes nothing when that is not certain', () => {
-    expect(parsePerformer(page('30 years old', 'Actress, Singer'))).toBeNull();
-    expect(parsePerformer(page('17 years old', 'Porn Star'))).toBeNull();
-    expect(parsePerformer(page('', 'Porn Star'))).toBeNull();
-    expect(parsePerformer(page('30 years old', 'Porn Star', 'https://elsewhere.test/a.jpg'))).toBeNull();
-    expect(parsePerformer('<h1>Search results</h1>')).toBeNull();
-  });
+it('asks for a reasonably sized photo over https', () => {
+  expect(people.get('jane doe')?.image_url).toBe('https://commons.wikimedia.org/wiki/Special:FilePath/Jane%20Doe.jpg?width=960');
 });

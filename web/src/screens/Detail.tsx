@@ -196,7 +196,7 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
                     {item.details_status === 'ok' && (item.details_source || item.details_error) && (
                       <p className="hint">
                         {item.details_source ? `About this title, from ${item.details_source}. ` : ''}
-                        {item.details_error ? (item.details_error.startsWith('Performer photos') ? "Performer photos couldn't be loaded." : "The uploader's own page couldn't be loaded.") : ''}
+                        {item.details_error ? (item.details_error.startsWith('Image lookup') ? "Images couldn't be looked up." : "The uploader's own page couldn't be loaded.") : ''}
                       </p>
                     )}
                     {item.details_url && (
