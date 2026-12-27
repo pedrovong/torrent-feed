@@ -163,6 +163,15 @@ export function Settings() {
                 {status.isPending ? '…' : connected ? `● Connected · v${status.data.version}` : `● ${(status.error as Error).message}`}
               </span>
             </div>
+            {status.data?.token_warning && (
+              <div className="list-row">
+                <span className="hint" style={{ color: 'var(--error)' }}>
+                  {status.data.token_warning === 'placeholder'
+                    ? 'API_TOKEN is still the example value, so the server ignores it. Set a long random one.'
+                    : 'Your API token is short enough to guess. Set API_TOKEN to at least 20 random characters.'}
+                </span>
+              </div>
+            )}
             {status.data?.build && (
               <div className="list-row">
                 <span className="primary">Running build</span>

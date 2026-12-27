@@ -34,23 +34,25 @@ export function useItemActions() {
   const send = useCallback(
     async (item: ActionTarget, opts: { download_dir?: string } = {}): Promise<boolean> => {
       const prev = item.state;
+      let duplicate = false;
       patchItem(qc, item.id, { state: 'sent' });
       try {
-        await api(`/items/${item.id}/download`, { method: 'POST', body: opts });
+        ({ duplicate } = await api<{ duplicate: boolean }>(`/items/${item.id}/download`, { method: 'POST', body: opts }));
       } catch (e) {
         patchItem(qc, item.id, { state: prev });
         const err = e as ApiError;
         toast.show(err.code === 'client_not_configured' ? 'Set up Transmission in Settings first' : `Send failed: ${err.message}`);
         return false;
       }
-      toast.show('Sent to Transmission', {
+      toast.show(duplicate ? 'Already in Transmission' : 'Sent to Transmission', {
         label: 'Undo',
         run: async () => {
           patchItem(qc, item.id, { state: 'new' });
           try {
             await api(`/items/${item.id}/restore?remove_from_client=1`, { method: 'POST' });
-          } catch {
-            toast.show("Couldn't undo");
+          } catch (e) {
+            patchItem(qc, item.id, { state: 'sent' });
+            toast.show(`Couldn't undo: ${(e as Error).message}`);
           }
           refresh();
         },

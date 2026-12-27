@@ -41,8 +41,8 @@ export function parseKnaben(json: unknown, categoryDefault?: string | null): Nor
       // Knaben's "peers" counts all peers; leechers = peers - seeders.
       leechers: Math.max(0, peers - seeders),
       published_at: Number.isNaN(published) ? Date.now() : published,
-      magnet: h.magnetUrl ?? null,
-      torrent_url: h.link ?? null,
+      magnet: h.magnetUrl?.startsWith('magnet:') ? h.magnetUrl : null,
+      torrent_url: h.link && /^https?:/.test(h.link) ? h.link : null,
       origin: h.tracker ?? h.cachedOrigin ?? null,
       details_url: h.details ?? null,
       description_html: h.description ?? null,

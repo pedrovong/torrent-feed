@@ -10,7 +10,7 @@ services:
     ports:
       - "8080:8080"
     environment:
-      API_TOKEN: "REPLACE_WITH_YOUR_TOKEN"
+      API_TOKEN: "REPLACE_WITH_YOUR_TOKEN"   # openssl rand -base64 32; ignored while it is this example value
       TZ: "America/New_York"
     labels:
       com.centurylinklabs.watchtower.enable: "true"
@@ -26,7 +26,8 @@ services:
 
   watchtower:
     # Maintained fork; the original containrrr image can't talk to current Docker versions.
-    image: nickfedor/watchtower:latest
+    # Pinned because it can control Docker on the NAS; update it by hand now and then.
+    image: nickfedor/watchtower:1.26.0
     restart: unless-stopped
     environment:
       WATCHTOWER_LABEL_ENABLE: "true"      # only touch containers labelled above

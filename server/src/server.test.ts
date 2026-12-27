@@ -6,7 +6,9 @@ import { htmlToParagraphs, parseDetailPage, saysMoreThanTitle } from './detailPa
 import { lookupTitle, parseRelease } from './titleInfo.js';
 import { fetchPirateBay, pirateBayId, pirateBayTextToHtml } from './pirateBay.js';
 import { filesFromTorrent } from './torrentFile.js';
-import { isPrivateIp } from './safeFetch.js';
+import { hostMatches, isPrivateIp, safeFetch } from './safeFetch.js';
+import { createGuessLimiter } from './guessLimit.js';
+import { detailHeaderSites } from './sources/index.js';
 
 describe('normalize', () => {
   it('parses quality tags and resolution', () => {
@@ -141,11 +143,60 @@ describe('torrent files', () => {
 });
 
 describe('ssrf guard', () => {
-  it.each(['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:10.0.0.1'])('blocks %s', (ip) => {
+  it.each(['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '::ffff:c0a8:10a', '64:ff9b::7f00:1', '2002:7f00:1::', '100.64.0.1', '0.0.0.0', 'junk'])('blocks %s', (ip) => {
     expect(isPrivateIp(ip)).toBe(true);
   });
   it.each(['8.8.8.8', '1.1.1.1', '2606:4700::1111'])('allows %s', (ip) => {
     expect(isPrivateIp(ip)).toBe(false);
+  });
+});
+
+describe('safe fetch', () => {
+  it.each(['http://127.0.0.1:8081/', 'http://[::ffff:127.0.0.1]:8081/', 'http://2130706433:8081/', 'http://localhost:8081/'])('refuses %s', async (url) => {
+    await expect(safeFetch(url)).rejects.toThrow('Blocked private address');
+  });
+  it('knows which sites may get saved headers', () => {
+    expect(hostMatches('www.site.example', ['site.example'])).toBe(true);
+    expect(hostMatches('evilsite.example', ['site.example'])).toBe(false);
+    expect(detailHeaderSites({ url: 'https://rss.site.example/feed', detail_headers_sites: null })).toEqual(['site.example']);
+    expect(detailHeaderSites({ url: 'https://api.org/feed', detail_headers_sites: null })).toEqual(['api.org']);
+    expect(detailHeaderSites({ url: 'https://a.example/', detail_headers_sites: 'b.example, c.example' })).toEqual(['b.example', 'c.example']);
+  });
+});
+
+describe('guess limit', () => {
+  it('limits each address, then everyone except addresses that signed in before', () => {
+    let now = 1000;
+    const g = createGuessLimiter(() => now);
+    g.succeeded('owner');
+    for (let i = 0; i < 10; i++) g.failed('a');
+    expect([g.blocked('a'), g.blocked('b')]).toEqual([true, false]);
+    for (let i = 0; i < 90; i++) g.failed(`ip${i}`);
+    expect([g.blocked('b'), g.blocked('owner')]).toEqual([true, false]);
+    now += 60_001;
+    expect([g.blocked('a'), g.blocked('b')]).toEqual([false, false]);
+  });
+});
+
+describe('hostile or unusual feeds', () => {
+  it('refuses markup nested deep enough to stall the server', () => {
+    const deep = '<div>'.repeat(50_000);
+    const started = Date.now();
+    expect(() => parseDetailPage(`<div id="description">${deep}`, 'https://a.example/')).toThrow('nested too deeply');
+    expect(htmlToParagraphs(deep)).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(htmlToParagraphs('<p>line<br>'.repeat(3000)).length).toBe(3000);
+  });
+  it('reads numeric categories', () => {
+    const item = (cats: string) => `<rss><channel><item><title>x</title>${cats}</item></channel></rss>`;
+    expect(parseRss(item('<category>5040</category>'))[0].category).toBe('TV');
+    expect(parseRss(item('<category>100027</category><category>2040</category>'))[0].category).toBe('Movies');
+    expect(parseRss(item('<torznab:attr name="category" value="3010"/><torznab:attr name="category" value="100101"/>'))[0].category).toBe('Music');
+    expect(parseRss(item('<category>4000</category>'), 'Linux')[0].category).toBe('Linux');
+  });
+  it('ignores links that are not magnets or web addresses', () => {
+    const [it] = parseKnaben({ hits: [{ title: 'x', magnetUrl: '/etc/passwd', link: 'file:///etc/passwd' }] });
+    expect(it).toMatchObject({ magnet: null, torrent_url: null });
   });
 });
 

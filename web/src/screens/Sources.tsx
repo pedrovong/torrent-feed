@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, type Category, type Source, type Status, type TestResult } from '../api';
+import { api, type Category, type ServerSettings, type Source, type Status, type TestResult } from '../api';
 import { Section, Switch, PageHeader } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { formatIn, formatRelative } from '../lib';
@@ -21,7 +21,7 @@ export function Sources() {
 
   const sources = useQuery({ queryKey: ['sources'], queryFn: () => api<Source[]>('/sources'), refetchInterval: 15_000 });
   const status = useQuery({ queryKey: ['status', 'sources'], queryFn: () => api<Status>('/status'), refetchInterval: 15_000 });
-  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<{ prune_days: number }>('/settings') });
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<ServerSettings>('/settings') });
 
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ['sources'] });
@@ -45,9 +45,13 @@ export function Sources() {
     onError: (e) => toast.show((e as Error).message),
   });
   const prune = useMutation({
-    mutationFn: (days: number) => api<{ deleted: number }>('/maintenance/prune', { method: 'POST', body: { older_than_days: days } }),
+    // 0 turns automatic deletion off.
+    mutationFn: async (days: number) => {
+      qc.setQueryData(['settings'], await api<ServerSettings>('/settings', { method: 'PUT', body: days ? { auto_prune: true, prune_days: days } : { auto_prune: false } }));
+      return days ? api<{ deleted: number }>('/maintenance/prune', { method: 'POST', body: { older_than_days: days } }) : null;
+    },
     onSuccess: (r) => {
-      toast.show(`Pruned ${r.deleted} items`);
+      toast.show(r ? `Deleted ${r.deleted} old items` : 'Old items are kept');
       refreshAll();
     },
     onError: (e) => toast.show((e as Error).message),
@@ -67,7 +71,7 @@ export function Sources() {
   }
 
   const st = status.data;
-  const pruneDays = settings.data?.prune_days ?? 30;
+  const pruneDays = settings.data?.auto_prune ? settings.data.prune_days : 0;
 
   return (
     <div className="screen">
@@ -127,19 +131,21 @@ export function Sources() {
               <span className="value">{st?.items_total.toLocaleString() ?? '—'}</span>
             </div>
             <div className="list-row">
-              <span className="primary">Prune items older than</span>
+              <span className="primary">Delete old items automatically</span>
               <select
                 className="field-input"
                 style={{ flex: 'none' }}
-                value={PRUNE_CHOICES.includes(pruneDays) ? pruneDays : 30}
+                value={pruneDays}
+                disabled={!settings.data || prune.isPending}
                 onChange={(e) => {
                   const days = Number(e.target.value);
-                  if (window.confirm(`Delete all items older than ${days} days (except ones you sent)?`)) prune.mutate(days);
+                  if (!days || window.confirm(`Delete items older than ${days} days now, and keep doing so? Items you sent are kept.`)) prune.mutate(days);
                 }}
               >
-                {PRUNE_CHOICES.map((d) => (
+                <option value={0}>Never</option>
+                {[...new Set([...PRUNE_CHOICES, ...(pruneDays ? [pruneDays] : [])])].map((d) => (
                   <option key={d} value={d}>
-                    {d} days
+                    After {d} days
                   </option>
                 ))}
               </select>
@@ -165,6 +171,7 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
     interval_min: String(source?.interval_min ?? 15),
     headers_json: source?.headers_json ?? '',
     detail_headers_json: source?.detail_headers_json ?? '',
+    detail_headers_sites: source?.detail_headers_sites ?? '',
     include_regex: source?.include_regex ?? '',
     exclude_regex: source?.exclude_regex ?? '',
     nsfw: source?.nsfw ?? false,
@@ -182,6 +189,7 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
     interval_min: Number(f.interval_min) || 15,
     headers_json: f.headers_json.trim() || null,
     detail_headers_json: f.detail_headers_json.trim() || null,
+    detail_headers_sites: f.detail_headers_sites.trim() || null,
     include_regex: f.include_regex.trim() || null,
     exclude_regex: f.exclude_regex.trim() || null,
     nsfw: f.nsfw,
@@ -307,9 +315,13 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
             <div className="list-row">
               <textarea className="field-area" value={f.detail_headers_json} onChange={(e) => set('detail_headers_json', e.target.value)} placeholder='{"Cookie": "cf_clearance=…", "User-Agent": "…"}' spellCheck={false} />
             </div>
+            <label className="list-row">
+              <span className="primary">Send only to</span>
+              <input className="field-input" value={f.detail_headers_sites} onChange={(e) => set('detail_headers_sites', e.target.value)} placeholder="The feed's own site" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            </label>
           </div>
           <div className="hint" style={{ margin: '6px 4px 0' }}>
-            Sent when the server fetches an item's description page. Needed if the site sits behind bot protection.
+            Sent when the server fetches an item's description page. Needed if the site sits behind bot protection. If those pages are on a different site from the feed, list it above, e.g. example.org.
           </div>
         </Section>
 
