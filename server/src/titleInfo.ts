@@ -51,7 +51,7 @@ export function parseRelease(title: string, category: Category): Release | null 
   return name ? { kind: 'movie', name, year: Number(m[0]), season: null, episode: null } : null;
 }
 
-const key = (s: string) =>
+export const key = (s: string) =>
   s
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')

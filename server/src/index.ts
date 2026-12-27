@@ -8,6 +8,7 @@ import { authenticateSession, registerAuthRoutes, registerPublicAuthRoutes } fro
 import { API_TOKEN, HOST, PORT, TOKEN_GENERATED, VERSION, WEB_DIR, DATA_DIR } from './config.js';
 import './db.js';
 import { startScheduler } from './ingest.js';
+import { startPicks } from './picks/engine.js';
 import { ApiError, registerRoutes } from './routes.js';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, trustProxy: true });
@@ -75,8 +76,10 @@ if (fs.existsSync(path.join(WEB_DIR, 'index.html'))) {
 }
 
 const stopScheduler = startScheduler();
+const stopPicks = startPicks((e) => app.log.error(e, 'smart picks'));
 const shutdown = async () => {
   stopScheduler();
+  stopPicks();
   await app.close();
   process.exit(0);
 };

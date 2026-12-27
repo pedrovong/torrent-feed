@@ -7,6 +7,8 @@ import { db, getSetting, setSetting, SETTING_DEFAULTS } from './db.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { htmlToParagraphs } from './detailParser.js';
 import { nextPollAt, pollAll, pollSource, prune, dueAt } from './ingest.js';
+import { registerPickRoutes } from './picks/routes.js';
+import { recordChoice } from './picks/store.js';
 import { addTorrent, removeTorrent, testClient, TransmissionError } from './transmission.js';
 import { detectType, fetchSource, type SourceRow } from './sources/index.js';
 
@@ -18,7 +20,7 @@ export class ApiError extends Error {
 
 // An item is NSFW when any source that lists it is marked NSFW, whichever one ingested it first.
 const NSFW_COLUMN = `(s.nsfw OR EXISTS (SELECT 1 FROM item_extra_sources x JOIN sources xs ON xs.id = x.source_id WHERE x.item_id = i.id AND xs.nsfw)) AS nsfw`;
-const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.seeders, i.leechers, i.published_at, i.state, s.name AS source_name, ${NSFW_COLUMN}`;
+const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.seeders, i.leechers, i.published_at, i.state, i.score, i.score_reason, s.name AS source_name, ${NSFW_COLUMN}`;
 
 function listRow(r: any) {
   const { tags_json, ...rest } = r;
@@ -37,6 +39,7 @@ const SORTS = {
   seeders: { col: 'i.seeders', dir: 'DESC', field: 'seeders' },
   leechers: { col: 'i.leechers', dir: 'DESC', field: 'leechers' },
   title: { col: 'i.title COLLATE NOCASE', dir: 'ASC', field: 'title' },
+  score: { col: 'COALESCE(i.score, -1)', dir: 'DESC', field: 'score' },
 } as const;
 type SortKey = keyof typeof SORTS;
 
@@ -95,6 +98,8 @@ function sourceOut(s: SourceRow) {
 }
 
 export function registerRoutes(app: FastifyInstance) {
+  registerPickRoutes(app);
+
   // ---- items ----------------------------------------------------------------
   app.get('/items', async (req) => {
     const q = z
@@ -107,7 +112,7 @@ export function registerRoutes(app: FastifyInstance) {
         min_res: z.coerce.number().int().optional(),
         min_seeders: z.coerce.number().int().optional(),
         since_days: z.coerce.number().optional(),
-        sort: z.enum(['date', 'seeders', 'leechers', 'title']).default('date'),
+        sort: z.enum(['date', 'seeders', 'leechers', 'title', 'score']).default('date'),
         order: z.enum(['asc', 'desc']).optional(),
       })
       .parse(req.query);
@@ -152,7 +157,7 @@ export function registerRoutes(app: FastifyInstance) {
     const hasMore = rows.length > q.limit;
     const page = rows.slice(0, q.limit);
     const last = page[page.length - 1];
-    return { items: page.map(listRow), next_cursor: hasMore && last ? encodeCursor(last[sort.field], last.id) : null, total };
+    return { items: page.map(listRow), next_cursor: hasMore && last ? encodeCursor(last[sort.field] ?? -1, last.id) : null, total };
   });
 
   app.get('/items/:id', async (req) => {
@@ -184,6 +189,8 @@ export function registerRoutes(app: FastifyInstance) {
       leechers: row.leechers,
       published_at: row.published_at,
       state: row.state,
+      score: row.score,
+      score_reason: row.score_reason,
       source_name: row.source_name,
       nsfw: !!row.nsfw,
       origin: row.origin,
@@ -217,6 +224,7 @@ export function registerRoutes(app: FastifyInstance) {
         { downloadDir: body.download_dir || getSetting('download_dir') || undefined, paused: body.paused ?? getSetting('start_paused') === '1' },
       );
       db.prepare(`UPDATE items SET state = 'sent', sent_at = ?, client_torrent_id = ? WHERE id = ?`).run(Date.now(), hash || null, id);
+      recordChoice(id, 'send');
       return { ok: true, state: 'sent', client_torrent_id: hash };
     } catch (e) {
       if (e instanceof TransmissionError) throw new ApiError(502, e.code, e.message);
@@ -226,6 +234,7 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.post('/items/:id/hide', async (req) => {
     const id = idParam((req.params as any).id);
+    recordChoice(id, 'hide');
     const r = db.prepare(`UPDATE items SET state = 'hidden' WHERE id = ?`).run(id);
     if (!r.changes) throw new ApiError(404, 'not_found', 'Item not found');
     return { ok: true, state: 'hidden' };
@@ -244,6 +253,7 @@ export function registerRoutes(app: FastifyInstance) {
         warning = `Marked as new, but could not remove from client: ${(e as Error).message}`;
       }
     }
+    recordChoice(id, 'restore');
     db.prepare(`UPDATE items SET state = 'new', sent_at = NULL, client_torrent_id = NULL WHERE id = ?`).run(id);
     return { ok: true, state: 'new', warning };
   });
