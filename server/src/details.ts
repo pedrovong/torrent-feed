@@ -151,7 +151,8 @@ async function processItem(id: number) {
   }
   await titleReady;
   const known = db.prepare('SELECT 1 FROM titles WHERE key = ? AND summary IS NOT NULL').get(item.title_key);
-  if (pageError && !known && !htmlToParagraphs(description).length && !imageUrls.length && !files.length) throw pageError;
+  const nothing = pageError && !known && !htmlToParagraphs(description).length && !imageUrls.length && !files.length;
+  if (nothing && !item.nsfw) throw pageError;
 
   const ins = db.prepare('INSERT OR IGNORE INTO item_images(item_id, source_url) VALUES (?, ?)');
   const tx = db.transaction(() => {
@@ -189,7 +190,9 @@ async function processItem(id: number) {
     }
   }
 
+  // The title alone can be enough to find an image, so this runs even when the uploader's page was refused.
   if (item.nsfw) await findNsfwImages(item);
+  if (nothing && !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id)) throw pageError;
 
   // Last, because the app polls until the item leaves 'pending' and would miss images that arrive later.
   db.prepare(`UPDATE items SET details_status = 'ok' WHERE id = ?`).run(id);
