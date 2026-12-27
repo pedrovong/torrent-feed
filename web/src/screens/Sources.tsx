@@ -27,6 +27,8 @@ export function Sources() {
     qc.invalidateQueries({ queryKey: ['sources'] });
     qc.invalidateQueries({ queryKey: ['status'] });
     qc.invalidateQueries({ queryKey: ['items'] });
+    // Drop, not just invalidate: a cached item could flash images from a source just marked NSFW.
+    qc.removeQueries({ queryKey: ['item'] });
   };
 
   const toggle = useMutation({
@@ -102,7 +104,10 @@ export function Sources() {
                 return (
                   <div className="list-row" key={s.id}>
                     <button style={{ flex: 1, minWidth: 0, textAlign: 'left' }} onClick={() => setEditing(s)}>
-                      <div className="primary">{s.name}</div>
+                      <div className="primary">
+                        {s.name}
+                        {s.nsfw && <span className="nsfw-tag">NSFW</span>}
+                      </div>
                       <div className="secondary" style={line.bad ? { color: 'var(--error)' } : undefined}>
                         {line.text}
                       </div>
@@ -162,6 +167,7 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
     detail_headers_json: source?.detail_headers_json ?? '',
     include_regex: source?.include_regex ?? '',
     exclude_regex: source?.exclude_regex ?? '',
+    nsfw: source?.nsfw ?? false,
   });
   const [test, setTest] = useState<TestResult | null>(null);
   const [testing, setTesting] = useState(false);
@@ -178,6 +184,7 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
     detail_headers_json: f.detail_headers_json.trim() || null,
     include_regex: f.include_regex.trim() || null,
     exclude_regex: f.exclude_regex.trim() || null,
+    nsfw: f.nsfw,
   });
 
   const runTest = async () => {
@@ -261,6 +268,18 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
             <input className="field-input" value={f.interval_min} onChange={(e) => set('interval_min', e.target.value.replace(/\D/g, ''))} inputMode="numeric" />
           </label>
         </div>
+
+        <Section label="Privacy">
+          <div className="group">
+            <div className="list-row">
+              <div>
+                <div className="primary">NSFW source</div>
+                <div className="secondary">Image previews stay hidden until you tap to show them.</div>
+              </div>
+              <Switch on={f.nsfw} label="NSFW source" onChange={(v) => set('nsfw', v)} />
+            </div>
+          </div>
+        </Section>
 
         <Section label="Filters (regex, case-insensitive)">
           <div className="group">
