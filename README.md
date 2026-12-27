@@ -24,7 +24,7 @@ cd server && npm install && API_TOKEN=devtoken npm run dev
 cd web && npm install && npm run dev
 ```
 
-Open http://localhost:5173, go to **Menu → Settings**, and enter the API token. Then **Menu → Sources → Add** and paste a feed URL, e.g. your Knaben query:
+Open http://localhost:5173 and sign in with the API token. Then **Menu → Sources → Add** and paste a feed URL, e.g. your Knaben query:
 
 ```
 https://api.knaben.org/v2/browse?c=2000000%2C1001000&t=thepiratebay%2C1337x&o=date&d=desc&s=100&f=0&xxx&unsafe&dead&seen=604800
@@ -89,6 +89,15 @@ feed.example.com {
 
 Nothing else is needed: the API and web app share one origin, so there is no CORS setup. Failed token attempts are rate limited per IP (10/min), and `trustProxy` is on so the limiter sees the real client IP behind your proxy. **Do not expose port 8080 to the internet without HTTPS**: the token is a bearer token.
 
+### Passkeys
+
+Sign in once with the API token at your `https://` address and choose **Add a passkey** (or use Settings → Sign-in later). After that, any browser with access to that passkey signs in with Face ID, fingerprint or screen lock. Passkeys usually sync through iCloud Keychain, Google Password Manager and the like; for a device outside that sync, use the browser's "use a phone" QR option, then add a passkey there too.
+
+- A passkey only works on the address it was created on. If you change the hostname, sign in with the token and add a new one. Plain `http://` addresses (such as the NAS IP) can use only the token.
+- No proxy or environment settings are needed.
+- A passkey sign-in lasts 90 days from last use, in an HttpOnly cookie; the token is then removed from that browser. Signing out or removing a passkey in Settings ends it.
+- The API token keeps working and is the way back in if you lose your passkeys. Keep it somewhere safe.
+
 ### Configuration (env vars)
 
 | Var | Default | Notes |
@@ -118,11 +127,11 @@ Everything else in the detail screen (stats, tags, info hash, magnet, download f
 
 ## API
 
-All under `/api`, `Authorization: Bearer <token>`, errors as `{error:{code,message}}`. See `server/src/routes.ts` for the authoritative list; it follows the handoff spec (`/items`, `/items/:id`, `/items/:id/download|hide|restore`, `/images/:id`, `/sources[...]`, `/ingest/poll`, `/status`, `/settings`, `/maintenance/prune`) plus `POST /sources/test` for testing an unsaved feed and `POST /items/:id/refresh-details`. `/status?since=<ms>` returns `new_since`, which drives the "N new" pill (no SSE needed).
+All under `/api`, `Authorization: Bearer <token>` (or a passkey session cookie plus an `x-torrent-feed` header on writes), errors as `{error:{code,message}}`. See `server/src/routes.ts` for the authoritative list; it follows the handoff spec (`/items`, `/items/:id`, `/items/:id/download|hide|restore`, `/images/:id`, `/sources[...]`, `/ingest/poll`, `/status`, `/settings`, `/maintenance/prune`) plus `POST /sources/test` for testing an unsaved feed and `POST /items/:id/refresh-details`. `/status?since=<ms>` returns `new_since`, which drives the "N new" pill (no SSE needed).
 
 ## Notes and deviations from the handoff
 
-- **Web, not native**: the token lives in `localStorage` (no Keychain in browsers), and haptics use `navigator.vibrate`, which works on Android but not iOS Safari.
+- **Web, not native**: the token, if used instead of a passkey, lives in `localStorage` (no Keychain in browsers), and haptics use `navigator.vibrate`, which works on Android but not iOS Safari.
 - **No tab bar**; navigation is the `⋯` menu and "‹ Today" back buttons, as specified. Routes are hash-based, so the browser/OS back gesture closes the detail.
 - **"Download to"** is a text field with your recent folders (Transmission's RPC can't list directories), defaulting to the folder in Settings.
 - **Feed window**: "Today" shows new + sent items from the last 7 days (matching your Knaben `seen=604800`). Hiding is permanent until Undo; pruning deletes items older than N days except ones you sent.

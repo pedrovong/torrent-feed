@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, type ServerSettings, type Status } from '../api';
+import { addPasskey, passkeyError, passkeysSupported, signOut, type Passkey } from '../auth';
+import { useToast } from '../components/Toast';
+import { formatRelative } from '../lib';
 import { PageHeader, Section, Switch } from '../components/ui';
 import { updateConfig, useConfig, type ThemePref } from '../store';
 
@@ -30,6 +33,76 @@ function Field({ label, value, onCommit, type = 'text', placeholder }: { label: 
         autoComplete="off"
       />
     </label>
+  );
+}
+
+function SignInSection() {
+  const { token } = useConfig();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const passkeys = useQuery({ queryKey: ['passkeys'], queryFn: () => api<Passkey[]>('/auth/passkeys') });
+  const refresh = () => qc.invalidateQueries({ queryKey: ['passkeys'] });
+  const fail = (e: Error) => toast.show(e.message);
+
+  const add = useMutation({
+    mutationFn: addPasskey,
+    onSuccess: () => {
+      toast.show('Passkey added');
+      void refresh();
+    },
+    onError: (e) => {
+      const msg = passkeyError(e);
+      if (msg) toast.show(msg);
+    },
+  });
+  const remove = useMutation({ mutationFn: (id: string) => api(`/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }), onSuccess: refresh, onError: fail });
+  const others = useMutation({ mutationFn: () => api('/auth/logout-others', { method: 'POST' }), onSuccess: () => toast.show('Other passkey sign-ins ended'), onError: fail });
+  const out = useMutation({ mutationFn: signOut, onError: fail });
+
+  const confirmRemove = (p: Passkey) => {
+    const effect = p.current && !token ? 'This device will be signed out.' : 'Devices signed in with it will be signed out.';
+    const last = passkeys.data?.length === 1 ? ' It is your only passkey, so you will need the API token to sign in again.' : '';
+    if (window.confirm(`Remove "${p.name}"? ${effect}${last}`)) remove.mutate(p.id);
+  };
+
+  return (
+    <Section label="Sign-in">
+      <div className="group">
+        {passkeys.data?.map((p) => (
+          <div className="list-row" key={p.id}>
+            <div>
+              <div className="primary">{p.name}</div>
+              <div className="secondary">
+                Passkey for {p.rp_id} · {p.current ? 'signed in here' : `used ${formatRelative(p.last_used_at)}`}
+              </div>
+            </div>
+            <button className="link-action" style={{ color: 'var(--error)', fontSize: 15 }} aria-label={`Remove ${p.name}`} disabled={remove.isPending} onClick={() => confirmRemove(p)}>
+              Remove
+            </button>
+          </div>
+        ))}
+        {passkeysSupported() ? (
+          <button className="list-row" disabled={add.isPending} onClick={() => add.mutate()}>
+            <span className="link-action" style={{ fontSize: 15 }}>{add.isPending ? 'Waiting for your device…' : 'Add a passkey'}</span>
+          </button>
+        ) : (
+          <div className="list-row">
+            <span className="hint">To add a passkey, open the app at its https:// address.</span>
+          </div>
+        )}
+        {!!passkeys.data?.length && (
+          <button className="list-row" disabled={others.isPending} onClick={() => others.mutate()}>
+            <div>
+              <div className="link-action" style={{ fontSize: 15 }}>Sign out other devices</div>
+              <div className="secondary">Ends passkey sign-ins. Devices using the API token stay signed in.</div>
+            </div>
+          </button>
+        )}
+        <button className="list-row" disabled={out.isPending} onClick={() => out.mutate()}>
+          <span className="link-action" style={{ color: 'var(--error)', fontSize: 15 }}>Sign out</span>
+        </button>
+      </div>
+    </Section>
   );
 }
 
@@ -84,16 +157,6 @@ export function Settings() {
                 qc.invalidateQueries();
               }}
             />
-            <Field
-              label="API token"
-              type="password"
-              value={cfg.token}
-              placeholder="Required"
-              onCommit={(v) => {
-                updateConfig({ token: v.trim() });
-                qc.invalidateQueries();
-              }}
-            />
             <div className="list-row">
               <span className="primary">Status</span>
               <span className={`value ${connected ? 'ok' : 'bad'}`}>
@@ -110,6 +173,8 @@ export function Settings() {
             )}
           </div>
         </Section>
+
+        {connected && <SignInSection />}
 
         <Section label="Torrent client">
           <div className="group">
