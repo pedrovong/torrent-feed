@@ -1,6 +1,7 @@
-import { db, getSetting, IS_NSFW } from './db.js';
+import { startFetchingAhead } from './ahead.js';
+import { db, getSetting } from './db.js';
 import { assignTitle, pruneTitles, startCatalogue } from './catalogue.js';
-import { enqueueDetails, removeImageFiles } from './details.js';
+import { removeImageFiles } from './details.js';
 import { fileUnder, safeRegex, type Category } from './normalize.js';
 import { fetchSource, type SourceRow } from './sources/index.js';
 
@@ -74,7 +75,7 @@ export async function pollSource(id: number): Promise<PollResult> {
     const items = await fetchSource(src);
     const include = safeRegex(src.include_regex);
     const exclude = safeRegex(src.exclude_regex);
-    const newIds: number[] = [];
+    let added = 0;
     let seen = 0;
 
     db.transaction(() => {
@@ -93,7 +94,7 @@ export async function pollSource(id: number): Promise<PollResult> {
         } else if (!seenPruned.run(now, it.info_hash).changes) {
           const newId = Number(insertItem.run(row).lastInsertRowid);
           assignTitle(newId, it.title, row.category);
-          newIds.push(newId);
+          added++;
         }
       }
       const count = (db.prepare('SELECT COUNT(*) AS n FROM items WHERE source_id = ?').get(src.id) as { n: number }).n;
@@ -103,12 +104,7 @@ export async function pollSource(id: number): Promise<PollResult> {
     })();
 
     startCatalogue();
-    if (getSetting('prefetch_details') === '1') {
-      // Nothing about NSFW items is looked up until someone opens them.
-      const nsfw = db.prepare(`SELECT ${IS_NSFW} FROM items i WHERE i.id = ?`).pluck();
-      newIds.filter((i) => !nsfw.get(i)).slice(0, 30).forEach((i) => enqueueDetails(i));
-    }
-    return { ok: true, added: newIds.length, seen };
+    return { ok: true, added, seen };
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);
     db.prepare(`UPDATE sources SET last_attempt_at = ?, last_status = 'error', last_error = ?, fail_count = fail_count + 1 WHERE id = ?`).run(now, msg, src.id);
@@ -145,7 +141,11 @@ export function startScheduler(): () => void {
     if (getSetting('auto_prune') === '1') prune(Number(getSetting('prune_days')));
   };
   const timers = [setInterval(tick, 30_000), setInterval(autoPrune, 6 * 3_600_000), setTimeout(tick, 2_000), setTimeout(autoPrune, 60_000)];
-  return () => timers.forEach((t) => clearTimeout(t));
+  const stopAhead = startFetchingAhead();
+  return () => {
+    stopAhead();
+    timers.forEach((t) => clearTimeout(t));
+  };
 }
 
 const PRUNED_RECORD_DAYS = 90;

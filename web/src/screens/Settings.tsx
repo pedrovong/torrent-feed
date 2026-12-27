@@ -246,10 +246,10 @@ export function Settings() {
                 </div>
                 <div className="list-row">
                   <div>
-                    <div className="primary">Prefetch descriptions</div>
-                    <div className="secondary">Fetch detail pages for new items in the background</div>
+                    <div className="primary">Fetch details ahead</div>
+                    <div className="secondary">Descriptions and images for the last 7 days, before you open them.{status.data?.details_waiting ? ` ${status.data.details_waiting.toLocaleString()} to go.` : ''}</div>
                   </div>
-                  <Switch on={s.prefetch_details} label="Prefetch descriptions" onChange={(v) => save.mutate({ prefetch_details: v })} />
+                  <Switch on={s.prefetch_details} label="Fetch details ahead" onChange={(v) => save.mutate({ prefetch_details: v })} />
                 </div>
               </>
             )}

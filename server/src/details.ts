@@ -31,8 +31,15 @@ interface ItemForDetails {
   poster_source: string | null;
 }
 
-const queue: number[] = [];
-let running = false;
+// Opened items have a lane of their own, so they never wait for one that is fetched in the background.
+interface Lane {
+  queue: number[];
+  running: boolean;
+}
+const opened: Lane = { queue: [], running: false };
+const background: Lane = { queue: [], running: false };
+export const backgroundIdle = () => !background.running;
+
 const THIN_CHARS = 400;
 const GAP_MS = 1500; // be polite to third-party sites
 const MAX_IMAGES = 12; // per item
@@ -41,25 +48,32 @@ const MAX_PARALLEL_IMAGES = 3; // decoding is what uses the memory
 
 /**
  * Queue a detail fetch. Safe to call repeatedly; items already pending/ok are skipped.
- * `first` puts the item someone is looking at ahead of the background ones.
+ * `first` is for the item someone is looking at: it goes next, and doesn't wait for the background ones.
  */
 export function enqueueDetails(itemId: number, { force = false, first = false } = {}): void {
   const row = db.prepare('SELECT details_status FROM items WHERE id = ?').get(itemId) as { details_status: string } | undefined;
   if (!row) return;
   if (first && row.details_status === 'pending') {
-    const at = queue.indexOf(itemId);
-    if (at > 0) queue.unshift(...queue.splice(at, 1));
+    for (const { queue } of [background, opened]) {
+      const at = queue.indexOf(itemId);
+      if (at < 0) continue;
+      opened.queue.unshift(...queue.splice(at, 1));
+      void drain(opened);
+      break;
+    }
   }
   if (row.details_status === 'pending' || (row.details_status === 'ok' && !force)) return;
   db.prepare(`UPDATE items SET details_status = 'pending', details_error = NULL WHERE id = ?`).run(itemId);
-  if (first) queue.unshift(itemId);
-  else queue.push(itemId);
-  void drain();
+  const lane = first ? opened : background;
+  if (first) lane.queue.unshift(itemId);
+  else lane.queue.push(itemId);
+  void drain(lane);
 }
 
-async function drain() {
-  if (running) return;
-  running = true;
+async function drain(lane: Lane) {
+  if (lane.running) return;
+  lane.running = true;
+  const { queue } = lane;
   try {
     while (queue.length) {
       const id = queue.shift()!;
@@ -75,7 +89,7 @@ async function drain() {
       if (queue.length) await new Promise((r) => setTimeout(r, GAP_MS));
     }
   } finally {
-    running = false;
+    lane.running = false;
   }
 }
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BUILD_SHA, IMAGES_DIR, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, VERSION } from './config.js';
+import { aheadWaiting } from './ahead.js';
 import { db, rereadNsfw, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
 import { artFile, GROUP_KEY, ensureTitle, itemTitle, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
@@ -468,6 +469,7 @@ export function registerRoutes(app: FastifyInstance) {
       sources_ok: enabled.filter((s) => s.last_status !== 'error').length,
       sources_error: enabled.filter((s) => s.last_status === 'error').length,
       client_configured: !!getSetting('transmission_url'),
+      details_waiting: aheadWaiting(),
     };
   });
 

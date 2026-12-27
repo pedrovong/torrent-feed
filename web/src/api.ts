@@ -120,6 +120,8 @@ export interface Status {
   sources_ok: number;
   sources_error: number;
   client_configured: boolean;
+  /** Items whose description and images are still to be fetched; null when that is turned off. */
+  details_waiting: number | null;
 }
 export interface ServerSettings {
   transmission_url: string;

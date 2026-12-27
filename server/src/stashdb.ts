@@ -11,9 +11,22 @@ export class StashKeyRejected extends Error {
   }
 }
 
+let troubleAt = 0;
+/** When StashDB last refused or failed. */
+export const stashTroubleAt = () => troubleAt;
+
 export const stashConfigured = () => !!getSetting('stashdb_key');
 
-async function ask(query: string, variables: object = {}, credential = getSetting('stashdb_key')): Promise<any> {
+async function ask(query: string, variables: object = {}): Promise<any> {
+  try {
+    return await request(query, variables, getSetting('stashdb_key'));
+  } catch (e) {
+    troubleAt = Date.now();
+    throw e;
+  }
+}
+
+async function request(query: string, variables: object, credential: string): Promise<any> {
   const res = await safeFetch('https://stashdb.org/graphql', {
     json: { query, variables },
     headers: { accept: 'application/json', 'user-agent': 'TorrentFeed/0.1' },
@@ -32,7 +45,8 @@ async function ask(query: string, variables: object = {}, credential = getSettin
 export type Ask = (query: string, variables?: object) => Promise<any>;
 
 export async function checkStashKey(credential: string): Promise<void> {
-  if (!(await ask('{me{name}}', {}, credential)).me) throw new StashKeyRejected();
+  if (!(await request('{me{name}}', {}, credential)).me) throw new StashKeyRejected();
+  troubleAt = 0;
 }
 
 const SCENES = `query($term:String!){searchScenes(term:$term,per_page:10){scenes{

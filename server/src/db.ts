@@ -194,6 +194,11 @@ if ((db.pragma('user_version', { simple: true }) as number) < 3) {
   rereadNsfw();
   db.pragma('user_version = 3');
 }
+// Fetching ahead used to be off by default and to skip NSFW items; now the owner wants it on.
+if ((db.pragma('user_version', { simple: true }) as number) < 4) {
+  db.exec(`DELETE FROM settings WHERE key = 'prefetch_details'`);
+  db.pragma('user_version = 4');
+}
 
 // A crash mid-fetch must not leave details stuck as pending forever.
 db.prepare(`UPDATE items SET details_status = 'none' WHERE details_status = 'pending'`).run();
@@ -208,7 +213,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   start_paused: '0',
   prune_days: '30',
   auto_prune: '0',
-  prefetch_details: '0',
+  prefetch_details: '1',
   stashdb_key: '',
 };
 
