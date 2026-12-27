@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { fetchImageBlobUrl, type ItemImage } from '../api';
-import { navigate } from '../nav';
 import { Icon } from './Icon';
 
 export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -13,7 +12,7 @@ export function Chips<T extends string>({ options, value, onChange }: { options:
   return (
     <div className="chips">
       {options.map((o) => (
-        <button key={o} className={`chip${sel.includes(o) ? ' on' : ''}`} onClick={() => onChange(o)}>
+        <button key={o} className={`chip glass${sel.includes(o) ? ' on' : ''}`} onClick={() => onChange(o)}>
           {o}
         </button>
       ))}
@@ -21,23 +20,12 @@ export function Chips<T extends string>({ options, value, onChange }: { options:
   );
 }
 
-export function BackBar() {
-  return (
-    <button className="back only-phone" onClick={() => navigate('feed')}>
-      <Icon name="back" size={18} /> Today
-    </button>
-  );
-}
-
 export function PageHeader({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <>
-      <BackBar />
-      <div className="head" style={{ paddingTop: 0 }}>
-        <h1 className="title page">{title}</h1>
-        {action}
-      </div>
-    </>
+    <div className="head page-head">
+      <h1 className="title page">{title}</h1>
+      {action}
+    </div>
   );
 }
 

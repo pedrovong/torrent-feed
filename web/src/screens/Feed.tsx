@@ -1,13 +1,13 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
-import { api, ApiError, itemsQuery, type ItemsPage, type PollResponse, type Status } from '../api';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { api, ApiError, itemsQuery, type ItemsPage, type ListItem, type PollResponse, type Status } from '../api';
 import { ItemList } from '../components/ItemList';
 import { Menu, MenuButton } from '../components/Menu';
 import { Icon } from '../components/Icon';
 import { Shelf } from '../components/Shelf';
 import { SkeletonRows } from '../components/SwipeRow';
 import { useToast } from '../components/Toast';
-import { navigate } from '../nav';
+import { tint } from '../lib';
 import { updateConfig, useConfig, type FeedSort, type SortOrder } from '../store';
 
 const SORT_OPTIONS: Array<{ value: FeedSort; label: string; natural: SortOrder }> = [
@@ -16,6 +16,12 @@ const SORT_OPTIONS: Array<{ value: FeedSort; label: string; natural: SortOrder }
   { value: 'leechers', label: 'Leechers', natural: 'desc' },
   { value: 'title', label: 'Title', natural: 'asc' },
 ];
+
+/** Two soft lights behind the page, in the colours of the most popular artwork, so the glass has something to pick up. */
+function glow(items: ListItem[] = []): CSSProperties {
+  const tints = [...new Set(items.filter((i) => i.color).map((i) => tint(i)['--tint']))];
+  return (tints.length ? { '--glow-a': tints[0], '--glow-b': tints[1] ?? tints[0] } : {}) as CSSProperties;
+}
 
 export function Feed() {
   const { feedSort: sort, feedOrder: order, showShelf } = useConfig();
@@ -91,23 +97,18 @@ export function Feed() {
   const err = feed.error as ApiError | null;
 
   return (
-    <div className="screen wide">
+    <div className="screen wide ambient" style={glow(popular.data?.pages[0].items)}>
       <div className="head feed-head">
         <div>
           <div className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
           <h1 className="title feed">Today</h1>
         </div>
-        <div className="head-actions">
-          <button className="circle-btn only-phone" onClick={() => navigate('search')} aria-label="Search">
-            <Icon name="search" />
-          </button>
-          <MenuButton onClick={() => setMenuOpen(true)} />
-        </div>
+        <MenuButton onClick={() => setMenuOpen(true)} />
       </div>
-      <Menu open={menuOpen} current="feed" onClose={() => setMenuOpen(false)} onRefresh={() => void pollNow()} refreshing={polling} />
+      <Menu open={menuOpen} onClose={() => setMenuOpen(false)} onRefresh={() => void pollNow()} refreshing={polling} />
 
       <div className="sort-bar">
-        <label className="sort-pick">
+        <label className="sort-pick glass">
           <span>Sort</span>
           <select value={sort} onChange={(e) => {
               const next = SORT_OPTIONS.find((o) => o.value === e.target.value)!;
@@ -121,7 +122,7 @@ export function Feed() {
           </select>
         </label>
         <button
-          className="sort-dir"
+          className="sort-dir glass"
           onClick={() => updateConfig({ feedOrder: order === 'asc' ? 'desc' : 'asc' })}
           aria-label={order === 'asc' ? 'Ascending, tap for descending' : 'Descending, tap for ascending'}
         >
@@ -132,6 +133,7 @@ export function Feed() {
       {newCount > 0 && (
         <div className="new-pill">
           <button
+            className="glass"
             onClick={() => {
               window.scrollTo({ top: 0, behavior: 'smooth' });
               void refresh();
