@@ -2,7 +2,7 @@ import { memo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'r
 import type { Progress } from '../api';
 import { badges, formatAge, formatSize, haptic, subtitle, tint, type Card } from '../lib';
 import { Poster } from './Art';
-import { ProgressRing, progressText } from './Downloads';
+import { ProgressRing, SentTag, sentClass, sentDetail } from './Downloads';
 import { Icon } from './Icon';
 
 const SEND_THRESHOLD = 90;
@@ -111,7 +111,7 @@ export const SwipeRow = memo(function SwipeRow({ card, progress, onOpen, onSend,
           </div>
         )}
         <div
-          className={`row-fg${settle ? ' settle' : ''}`}
+          className={`row-fg${settle ? ' settle' : ''}${sentClass(sent, progress)}`}
           role="button"
           tabIndex={0}
           style={{ ...tint(item), transform: dx ? `translateX(${dx}px)` : undefined }}
@@ -134,7 +134,8 @@ export const SwipeRow = memo(function SwipeRow({ card, progress, onOpen, onSend,
             {item.score_reason && <div className="row-reason">{item.score_reason}</div>}
             {sent ? (
               <div className="row-meta">
-                <span className="seed">{progressText(progress)}</span>
+                <SentTag progress={progress} />
+                <span>{sentDetail(progress)}</span>
               </div>
             ) : (
               <div className="row-meta">

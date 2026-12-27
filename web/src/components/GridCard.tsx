@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { badges, formatAge, formatSize, subtitle, tint } from '../lib';
 import { Poster } from './Art';
-import { ProgressRing, progressText } from './Downloads';
+import { SentTag, sentClass, sentDetail } from './Downloads';
 import { Icon } from './Icon';
 import { Seeders, type CardProps } from './SwipeRow';
 
@@ -10,11 +10,11 @@ export const GridCard = memo(function GridCard({ card, progress, onOpen, onSend,
   const item = card.lead;
   const sent = item.state === 'sent';
   return (
-    <article className="grid-card" style={tint(item)}>
+    <article className={`grid-card${sentClass(sent, progress)}`} style={tint(item)}>
       <button className="grid-open" onClick={() => onOpen(card)} aria-label={`${item.name} ${subtitle(item) ?? ''}`}>
         <Poster item={item} titled />
       </button>
-      <div className="grid-top">{sent ? <ProgressRing progress={progress} /> : <Seeders n={item.seeders} />}</div>
+      <div className="grid-top">{sent ? <SentTag progress={progress} /> : <Seeders n={item.seeders} />}</div>
       <div className="grid-actions">
         {!sent && (
           <button onClick={() => onSend(card)}>
@@ -38,7 +38,7 @@ export const GridCard = memo(function GridCard({ card, progress, onOpen, onSend,
         {item.score_reason && <div className="row-reason">{item.score_reason}</div>}
         <div className="row-meta">
           {sent ? (
-            <span className="seed">{progressText(progress)}</span>
+            <span>{progress ? (sentDetail(progress) ?? formatSize(item.size_bytes)) : 'Sent to Transmission'}</span>
           ) : (
             <>
               {badges(item, 2).map((t) => (

@@ -33,14 +33,37 @@ export function formatEta(s: number | null): string | null {
   return s < 3600 ? `${Math.round(s / 60)} min left` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min left`;
 }
 
+/** Solid label that marks a sent item, in words and a tick as well as colour. */
+export function SentTag({ progress }: { progress?: Progress }) {
+  const bad = progress?.state === 'error';
+  const label = bad ? 'Transmission error' : progress?.state === 'done' ? 'Downloaded' : 'Sent';
+  return (
+    <span className={`sent-tag${bad ? ' bad' : ''}`}>
+      <Icon name={bad ? 'close' : 'check'} size={13} />
+      {label}
+    </span>
+  );
+}
+
+const isRunning = (p: Progress | undefined) => p !== undefined && p.state !== 'done' && p.state !== 'error';
+
+/** What to say beside the label: how far the download is, or where the item went. */
+export function sentDetail(p: Progress | undefined): string | null {
+  if (!p) return 'to Transmission';
+  return isRunning(p) ? progressText(p) : null;
+}
+
+/** Class for a card or button whose item was sent. */
+export const sentClass = (sent: boolean, p: Progress | undefined) => (sent ? ` sent${p?.state === 'error' ? ' bad' : ''}` : '');
+
 /** Ring that fills as the download runs and becomes a tick when it is done. */
 export function ProgressRing({ progress }: { progress: Progress | undefined }) {
-  const running = progress && progress.state !== 'done' && progress.state !== 'error';
+  const running = isRunning(progress);
   return (
     <span className={`ring${progress?.state === 'error' ? ' bad' : ''}`} role="img" aria-label={progressText(progress)}>
       <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
         <circle cx="13" cy="13" r="11" pathLength="100" className="track" />
-        <circle cx="13" cy="13" r="11" pathLength="100" className="fill" strokeDasharray={`${running ? progress.percent * 100 : 100} 100`} />
+        <circle cx="13" cy="13" r="11" pathLength="100" className="fill" strokeDasharray={`${running ? progress!.percent * 100 : 100} 100`} />
       </svg>
       <Icon name={progress?.state === 'error' ? 'close' : running ? 'down' : 'check'} size={13} />
     </span>
