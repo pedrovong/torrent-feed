@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react';
-import { navigate, type Screen } from '../nav';
-import { isDark, updateConfig, useConfig } from '../store';
+import { scrollToTop } from '../lib';
+import { navigate, useRoute, type Screen } from '../nav';
+import { getConfig, isDark, updateConfig, useConfig } from '../store';
 import { Icon, type IconName } from './Icon';
+import { useToast } from './Toast';
 
 const ITEMS: Array<{ screen: Screen; label: string; icon: IconName }> = [
   { screen: 'feed', label: 'Feed', icon: 'feed' },
@@ -70,23 +72,38 @@ export function MenuButton({ onClick }: { onClick: () => void }) {
 const TABS = ITEMS.filter((m) => m.screen !== 'search');
 
 /**
- * Floating glass navigation: a tab bar with a separate search button at the bottom of a phone,
- * one bar across the top on wide screens.
+ * Floating glass navigation: a tab bar between the NSFW image switch and the search button at the
+ * bottom of a phone, one bar across the top on wide screens. Pressing the current tab goes back to the top.
  */
 export function Nav({ current }: { current: Screen }) {
   const at = TABS.findIndex((t) => t.screen === current);
+  const { itemId } = useRoute();
+  const { nsfwImages } = useConfig();
+  const toast = useToast();
+
+  const toggleImages = () => {
+    updateConfig({ nsfwImages: !nsfwImages });
+    if (nsfwImages) return toast.show('NSFW images hidden');
+    // Most lists leave NSFW items out, where the switch would seem to do nothing.
+    const listed = current === 'search' || (current === 'feed' && getConfig().feedCategory === 'NSFW');
+    toast.show('NSFW images shown', listed ? undefined : { label: 'Go to NSFW', run: () => (updateConfig({ feedCategory: 'NSFW' }), navigate('feed')) });
+  };
   const link = (m: (typeof ITEMS)[number], className = '') => (
-    <button key={m.screen} className={`${className}${m.screen === current ? ' cur' : ''}`} aria-current={m.screen === current ? 'page' : undefined} onClick={() => navigate(m.screen)}>
+    <button key={m.screen} className={`${className}${m.screen === current ? ' cur' : ''}`} aria-current={m.screen === current ? 'page' : undefined} onClick={() => (m.screen === current && itemId === null ? scrollToTop() : navigate(m.screen))}>
       <Icon name={m.icon} size={22} />
       <span>{m.label}</span>
     </button>
   );
   return (
     <nav className="nav" aria-label="Main">
+      <button className={`nav-round glass${nsfwImages ? ' cur' : ''}`} aria-pressed={nsfwImages} aria-label="NSFW images" title={nsfwImages ? 'Hide NSFW images' : 'Show NSFW images'} onClick={toggleImages}>
+        <Icon name={nsfwImages ? 'eye' : 'hide'} size={22} />
+        <span>NSFW</span>
+      </button>
       <div className={`tabs glass${at < 0 ? ' none' : ''}`} style={{ '--n': TABS.length, '--at': Math.max(at, 0) } as CSSProperties}>
         {TABS.map((m) => link(m))}
       </div>
-      {link(ITEMS.find((m) => m.screen === 'search')!, 'nav-search glass')}
+      {link(ITEMS.find((m) => m.screen === 'search')!, 'nav-round glass')}
     </nav>
   );
 }

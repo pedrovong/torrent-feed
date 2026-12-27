@@ -15,7 +15,7 @@ export interface ListItem {
   published_at: number;
   state: ItemState;
   source_name: string;
-  /** True for the NSFW category, or when any source listing this item is marked NSFW; don't load its images unprompted. */
+  /** True for the NSFW category, or when any source listing this item is marked NSFW; its card shows no image unless the user turned them on. */
   nsfw: boolean;
   /** How well it matches past choices, 0 to 100; null until it has been scored. */
   score: number | null;
@@ -70,6 +70,11 @@ export interface ItemDetail extends ListItem {
   poster_source: string | null;
   files: Array<{ path: string; size_bytes: number | null }>;
   images: ItemImage[];
+}
+/** Image for an NSFW card; `pending` while the server is looking for one. */
+export interface Cover {
+  url: string | null;
+  pending: boolean;
 }
 export interface Progress {
   percent: number;

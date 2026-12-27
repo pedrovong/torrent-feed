@@ -26,6 +26,7 @@ export class ApiError extends Error {
 const NSFW_COLUMN = `${IS_NSFW} AS nsfw`;
 // Must match the feed screen's since_days, or the "N new" pill counts items the feed doesn't show.
 const FEED_DAYS = 7;
+const COVER_RETRY_MS = 12 * 3_600_000;
 const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.seeders, i.leechers, i.published_at, i.state, i.score, i.score_reason, s.name AS source_name, ${NSFW_COLUMN}, ${TITLE_COLUMNS}`;
 // Every item query joins its show or film, if it was recognised as one.
 const ITEM_FROM = 'FROM items i JOIN sources s ON s.id = i.source_id LEFT JOIN titles t ON t.key = i.title_key';
@@ -320,6 +321,20 @@ export function registerRoutes(app: FastifyInstance) {
     const file = artFile(idParam((req.params as any).id), kind);
     if (!fs.existsSync(file)) throw new ApiError(404, 'not_found', 'Image not found');
     return reply.header('cache-control', 'private, max-age=2592000').type('image/webp').send(fs.createReadStream(file));
+  });
+
+  // The image for an NSFW card, asked for only by devices that chose to show them. Looks for one the first time.
+  app.get('/items/:id/cover', async (req) => {
+    const id = idParam((req.params as any).id);
+    const row = db.prepare(`SELECT i.details_status, i.details_fetched_at, ${NSFW_COLUMN}, (SELECT m.id FROM item_images m WHERE m.item_id = i.id AND m.status = 'ok' ORDER BY m.id LIMIT 1) AS image_id FROM items i WHERE i.id = ?`).get(id) as
+      | { details_status: string; details_fetched_at: number | null; nsfw: number; image_id: number | null }
+      | undefined;
+    if (!row) throw new ApiError(404, 'not_found', 'Item not found');
+    if (row.image_id) return { url: `/api/images/${row.image_id}`, pending: false };
+    // Scrolling past a card asks for far less than opening it, so what wasn't found is left alone for longer.
+    const due = row.details_status === 'none' || (row.details_status !== 'pending' && Date.now() - (row.details_fetched_at ?? 0) > COVER_RETRY_MS);
+    if (row.nsfw && due) enqueueDetails(id, { force: true, first: true });
+    return { url: null, pending: !!row.nsfw && (due || row.details_status === 'pending') };
   });
 
   // Live progress of sent items, keyed by item id.

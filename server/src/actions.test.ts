@@ -37,6 +37,7 @@ const item = (c: string, { age = 0, link = '', description = '' } = {}) =>
 beforeAll(async () => {
   vi.stubEnv('DATA_DIR', dir);
   vi.stubEnv('ALLOW_PRIVATE_HOSTS', '1');
+  vi.stubEnv('CATALOGUE', '0'); // no image lookups on other sites
   const png = await sharp({ create: { width: 60, height: 90, channels: 3, background: 'red' } }).png().toBuffer();
   const feedPort = await serve((_q, r) => r.setHeader('content-type', 'application/xml').end(`<rss><channel>${feedXml}</channel></rss>`));
   sitePort = await serve((q, r) => {
@@ -162,6 +163,25 @@ describe('detail pages', () => {
       { host: 'localhost', url: '/landed', cookie: undefined },
       { host: 'localhost', url: '/direct', cookie: undefined },
     ]);
+  }, 15_000);
+  it('finds card images for NSFW items only, and visits their page once', async () => {
+    await ingestItems(item('4', { link: `http://127.0.0.1:${sitePort}/none` }) + item('5', { description: `<img src="http://127.0.0.1:${sitePort}/img-a.png">` }));
+    const cover = async (c: string) => (await app.inject(`/items/${idOf(c)}/cover`)).json();
+    expect(await cover('5')).toEqual({ url: null, pending: false });
+    expect(db.prepare('SELECT details_status FROM items WHERE id = ?').pluck().get(idOf('5'))).toBe('none');
+
+    db.prepare('UPDATE sources SET nsfw = 1 WHERE id = 1').run();
+    try {
+      visits.length = 0;
+      expect(await cover('4')).toEqual({ url: null, pending: true });
+      expect(await cover('5')).toEqual({ url: null, pending: true });
+      await vi.waitFor(async () => expect([(await cover('4')).pending, (await cover('5')).pending]).toEqual([false, false]), { timeout: 8000 });
+      expect((await cover('5')).url).toMatch(/^\/api\/images\/\d+$/);
+      expect(await cover('4')).toEqual({ url: null, pending: false });
+      expect(visits).toHaveLength(1);
+    } finally {
+      db.prepare('UPDATE sources SET nsfw = 0 WHERE id = 1').run();
+    }
   }, 15_000);
   it('caps how many images an item loads, and how many at once', async () => {
     const many = Array.from({ length: 30 }, (_, i) => `<img src="http://127.0.0.1:${sitePort}/img${i}.png">`).join('');

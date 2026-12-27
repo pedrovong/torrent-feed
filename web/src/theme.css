@@ -302,7 +302,7 @@ button.glass:active {
   font-size: 11px;
   font-weight: 600;
 }
-.nav-search {
+.nav-round {
   flex: none;
   width: 58px;
   height: 58px;
@@ -310,13 +310,72 @@ button.glass:active {
   display: grid;
   place-items: center;
 }
-.nav-search.cur {
+.nav-round.cur {
   color: var(--accent);
 }
 @media (max-width: 899px) {
-  .nav-search span {
+  .nav {
+    gap: 8px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .nav-round span {
     position: absolute;
     clip-path: inset(50%);
+  }
+}
+@media (max-width: 359px) {
+  .tabs button {
+    font-size: 9.5px;
+  }
+  .nav-round {
+    width: 50px;
+    height: 50px;
+    align-self: center;
+  }
+}
+
+/* Pull to refresh: a round indicator that follows the finger down from the top edge */
+.ptr {
+  --pull: 0;
+  position: fixed;
+  z-index: 9;
+  top: var(--safe-top);
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  opacity: calc(var(--pull) / 40);
+  transform: translateY(calc(var(--pull) * 1px - 48px));
+  transition: transform 0.3s var(--ease), opacity 0.3s;
+}
+.ptr.pulling {
+  transition: none;
+}
+.ptr > span {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.ptr .icon {
+  transform: rotate(calc(var(--pull) * 4deg));
+}
+.ptr.armed .icon {
+  color: var(--accent);
+}
+.ptr.busy {
+  opacity: 1;
+  transform: translateY(16px);
+}
+.ptr.busy .icon {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
   }
 }
 
@@ -622,6 +681,9 @@ button.glass:active {
   justify-content: center;
   color: color-mix(in oklab, var(--tint) 55%, var(--fg));
   background: linear-gradient(160deg, color-mix(in oklab, var(--tint) 42%, var(--card)), color-mix(in oklab, var(--tint) 14%, var(--card)));
+}
+.poster.looking .icon {
+  animation: pulse 1.4s ease-in-out infinite;
 }
 .poster.vinyl::before {
   content: '';
@@ -1724,7 +1786,7 @@ button.glass:active {
     max-width: none;
   }
   .tabs button,
-  .nav-search {
+  .nav-round {
     flex-direction: row;
     justify-content: center;
     gap: 7px;
@@ -1735,7 +1797,7 @@ button.glass:active {
     width: 18px;
     height: 18px;
   }
-  .nav-search {
+  .nav-round {
     display: flex;
     align-items: center;
     width: auto;
@@ -1743,6 +1805,9 @@ button.glass:active {
     padding: 0 18px;
     border-radius: 999px;
     font-weight: 600;
+  }
+  .ptr {
+    top: 70px;
   }
   .screen {
     padding-top: 84px;
