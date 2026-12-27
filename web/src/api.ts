@@ -65,6 +65,7 @@ export interface PollResponse {
 
 export interface Status {
   version: string;
+  build: string | null;
   next_poll_at: number | null;
   poll_interval_min: number | null;
   items_total: number;

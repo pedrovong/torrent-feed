@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { IMAGES_DIR, VERSION } from './config.js';
+import { BUILD_SHA, IMAGES_DIR, VERSION } from './config.js';
 import { db, getSetting, setSetting, SETTING_DEFAULTS } from './db.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { htmlToParagraphs } from './detailParser.js';
@@ -351,6 +351,7 @@ export function registerRoutes(app: FastifyInstance) {
     const enabled = srcs.filter((s) => s.enabled);
     return {
       version: VERSION,
+      build: BUILD_SHA,
       next_poll_at: nextPollAt(),
       poll_interval_min: enabled.length ? Math.min(...enabled.map((s) => s.interval_min)) : null,
       items_total: totals.n,

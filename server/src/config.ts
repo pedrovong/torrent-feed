@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const VERSION = '0.1.0';
+/** Git commit the Docker image was built from; null when running from source. */
+export const BUILD_SHA = process.env.BUILD_SHA || null;
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? './data');
 export const PORT = Number(process.env.PORT ?? 8080);

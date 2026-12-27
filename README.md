@@ -71,7 +71,7 @@ chown -R 568:568 /mnt/tank/apps/torrent-feed
 
 ### Auto-deploy (GitHub Actions + GHCR + watchtower)
 
-Every push to `main` builds an amd64 image (`.github/workflows/docker.yml`) and publishes `ghcr.io/pedrovong/torrent-feed:latest`. `deploy/truenas-app.yaml` runs that image plus a watchtower container that polls GHCR every 5 minutes and recreates the app when the image changes. New commits reach the NAS within about 5 minutes; data in `/data` is untouched by updates.
+Every push to `main` runs the server tests, builds an amd64 image (`.github/workflows/docker.yml`), checks that it starts as user 568, and only then publishes `ghcr.io/pedrovong/torrent-feed:latest`. `deploy/truenas-app.yaml` runs that image plus a watchtower container that polls GHCR every 5 minutes and recreates the app when the image changes. New commits reach the NAS within about 5 minutes of the build finishing; data in `/data` is untouched by updates. Settings → *Running build* shows the commit the server is running, so you can compare it with the latest commit on `main`. To go back to an earlier version, set the image tag to that commit's full SHA.
 
 The GHCR package must be **public** (GitHub → Packages → torrent-feed → Package settings → Change visibility), so no registry login or token is needed. For a private package, run `docker login ghcr.io` as root on the NAS and add `REPO_USER` / `REPO_PASS` (a classic PAT with `read:packages`) to the watchtower service.
 

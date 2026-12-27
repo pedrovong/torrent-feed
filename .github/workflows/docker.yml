@@ -3,30 +3,64 @@ name: Build and publish image
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
+
+# One run at a time per branch, so an older build can't overwrite a newer :latest.
+concurrency:
+  group: image-${{ github.ref }}
 
 jobs:
   image:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test server
+        working-directory: server
+        run: npm ci && npm test
+
       - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: torrent-feed:ci
+          build-args: BUILD_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Run it the way TrueNAS does (user 568, mounted /data) before anything is published.
+      - name: Check the image starts and serves the app
+        run: |
+          mkdir data && sudo chown 568:568 data
+          docker run -d --name app --user 568:568 -e API_TOKEN=ci -v "$PWD/data:/data" -p 8080:8080 torrent-feed:ci
+          for i in $(seq 30); do curl -fs localhost:8080/api/health && break; sleep 1; done
+          curl -fsS -H 'Authorization: Bearer ci' localhost:8080/api/status | grep -F '"build":"${{ github.sha }}"' \
+            && curl -fsS localhost:8080/ | grep -q 'id="root"' \
+            || { docker logs app; exit 1; }
+
+      # Publishing :latest is what deploys: watchtower on TrueNAS picks it up.
       - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64
-          push: true
-          tags: |
-            ghcr.io/pedrovong/torrent-feed:latest
-            ghcr.io/pedrovong/torrent-feed:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Publish
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          for tag in "${{ github.sha }}" latest; do
+            docker tag torrent-feed:ci "ghcr.io/pedrovong/torrent-feed:$tag"
+            docker push "ghcr.io/pedrovong/torrent-feed:$tag"
+          done

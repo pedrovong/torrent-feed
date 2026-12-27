@@ -16,6 +16,7 @@ Self-hosted PWA + backend for triaging torrent feeds with swipe gestures and sen
 ## Status (as of 2026-10-03, end of day)
 - Built to full handoff scope: ingest, items API, Transmission send/undo, image caching, Feed, Detail, menu/theme, Settings, Sources + feed editor, Search, PWA, Docker.
 - Verified: 20 unit tests; real Knaben ingest (100 items); Docker image builds, runs as uid 568, healthy, data persists across restart; send/duplicate/undo against a real Transmission 4.1.3 container; user tested locally in browser ("works well").
+- Deploy pipeline: tests, then boots the image, then publishes `:latest`; `/api/status` `build` and Settings → Running build show the live commit.
 - Deployed to TrueNAS SCALE 25.10.7 as a custom app from `deploy/truenas-app.yaml`; auto-deploys on push to main (GitHub Actions → public GHCR image → watchtower). Confirmed working. Repo is public.
 - Added since: Refresh feeds menu item (replaced pull-to-refresh, which froze on Edge/iOS), sort picker + asc/desc on Today (category chips removed), iOS width fix. Checked on iPhone 15 Pro in Edge.
 - Not verified: PWA install over HTTPS, docker-compose.yml, reverse proxy.
