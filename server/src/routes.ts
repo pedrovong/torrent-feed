@@ -160,7 +160,9 @@ export function registerRoutes(app: FastifyInstance) {
     const row = db.prepare(`SELECT i.*, s.name AS source_name, ${NSFW_COLUMN} FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`).get(id) as any;
     if (!row) throw new ApiError(404, 'not_found', 'Item not found');
 
-    const stale = row.details_status === 'failed' && Date.now() - (row.details_fetched_at ?? 0) > 10 * 60_000;
+    // 'ok' with an error means we made do without the uploader's page; it may be there by now.
+    const retryAfter = row.details_status === 'failed' ? 10 * 60_000 : row.details_status === 'ok' && row.details_error ? 2 * 3_600_000 : Infinity;
+    const stale = Date.now() - (row.details_fetched_at ?? 0) > retryAfter;
     if (row.details_status === 'none' || stale) {
       enqueueDetails(id, true);
       row.details_status = 'pending';

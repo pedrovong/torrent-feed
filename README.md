@@ -122,7 +122,8 @@ Where the details come from, checked against the live Knaben feed on 2026-12-27:
 | Nyaa | From its page (Markdown, inline images) | From its page |
 | Tokyo Toshokan | Submitter's comment and website, when given; the site has no images | From the `.torrent` |
 | YTS | Catalogue | From the `.torrent` |
-| The Pirate Bay, 1337x | Catalogue for TV and films; otherwise only Knaben's text, which just repeats the title and uploader | None |
+| The Pirate Bay | The uploader's description and linked images, from The Pirate Bay's JSON service (`apibay.org`); catalogue for TV and films until it is listed | From the same service |
+| 1337x | Catalogue for TV and films | None |
 
 1337x and YTS pages were not reachable from the test machine, so if either loads for you, its own description is used.
 
@@ -130,7 +131,7 @@ Where the details come from, checked against the live Knaben feed on 2026-12-27:
 
 ### Known limitation: bot-protected detail pages
 
-`knaben.xyz/*/description.php` (used for Pirate Bay items) answers with an anti-bot challenge (HTTP 403), and the app does not try to get around it. Music, software and other items from there have only Knaben's short text, if any. Options:
+`knaben.xyz` answers with an anti-bot challenge (HTTP 403), and the app does not try to get around it. Pirate Bay items skip it and use `apibay.org`, which answers home connections but refuses some cloud servers. New uploads can take hours to appear there, so an item without its own description is checked again when you open it at least two hours later. For other blocked sites:
 
 1. Per-source **Detail page headers** (Sources → edit feed): paste a JSON object like `{"Cookie": "...", "User-Agent": "<same UA you used>"}` from a browser that already passed the challenge. These expire, and are sent to every site that source links to.
 2. Use a feed that includes descriptions (many RSS/Torznab indexers do); images are extracted straight from the description.

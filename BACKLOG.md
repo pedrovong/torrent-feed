@@ -6,7 +6,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 
 ## Improvements
 - Feed empty state should say "No feeds yet" with an "Add a feed" button when no sources exist (currently shows "Nothing here" + "Poll now", which does nothing without a source). Found 2026-10-03.
-- Album covers for music items (e.g. MusicBrainz + Cover Art Archive); music from Pirate Bay has no images today.
+- Album covers for music items (e.g. MusicBrainz + Cover Art Archive); music from Pirate Bay has images only when the uploader links them.
 - Pruned items that are still in a feed reappear as new; consider a tombstone for pruned/hidden hashes.
 
 ## Ideas (from the handoff, not built)
@@ -16,6 +16,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-27: Pirate Bay descriptions, linked images and file lists via apibay.org, with a later re-check for torrents it doesn't list yet.
 - 2026-12-27: Auto-deploy now tests and boots the image before publishing it, and Settings shows the running build (commit).
 - 2026-12-27: Sources can be marked NSFW in the feed editor; the detail page then keeps that source's images hidden (and unfetched by the browser) until tapped. Items listed by several sources count as NSFW if any of them is marked. `/items` and `/items/:id` return `nsfw`, so any new thumbnail UI should respect it.
 - 2026-12-27: Passkey sign-in, with a sign-in screen and passkey management in Settings. The API token remains for first sign-in and recovery. Tested with Chromium's virtual authenticator over HTTPS behind a proxy; not yet tried on a real phone.
