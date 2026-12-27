@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from 'react';
 
-export type Screen = 'feed' | 'search' | 'sources' | 'settings';
+export type Screen = 'feed' | 'search' | 'sources' | 'picks' | 'settings';
 export interface Route {
   screen: Screen;
   itemId: number | null;
 }
 
-const SCREENS: Screen[] = ['feed', 'search', 'sources', 'settings'];
+const SCREENS: Screen[] = ['feed', 'search', 'sources', 'picks', 'settings'];
 
 /** Hash routes: #/feed, #/search, #/feed/item/12. The hash gives native back-button behavior for free. */
 export function parseHash(hash: string): Route {

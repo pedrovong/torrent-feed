@@ -14,7 +14,7 @@ const THEMES: Array<[ThemePref, string]> = [
 ];
 
 /** Text field that commits on blur, so we don't PUT on every keystroke. */
-function Field({ label, value, onCommit, type = 'text', placeholder }: { label: string; value: string; onCommit: (v: string) => void; type?: string; placeholder?: string }) {
+export function Field({ label, value, onCommit, type = 'text', placeholder }: { label: string; value: string; onCommit: (v: string) => void; type?: string; placeholder?: string }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   return (
@@ -163,6 +163,15 @@ export function Settings() {
                 {status.isPending ? '…' : connected ? `● Connected · v${status.data.version}` : `● ${(status.error as Error).message}`}
               </span>
             </div>
+            {status.data?.token_warning && (
+              <div className="list-row">
+                <span className="hint" style={{ color: 'var(--error)' }}>
+                  {status.data.token_warning === 'placeholder'
+                    ? 'API_TOKEN is still the example value, so the server ignores it. Set a long random one.'
+                    : 'Your API token is short enough to guess. Set API_TOKEN to at least 20 random characters.'}
+                </span>
+              </div>
+            )}
             {status.data?.build && (
               <div className="list-row">
                 <span className="primary">Running build</span>
@@ -232,8 +241,18 @@ export function Settings() {
                 ))}
               </div>
             </div>
+            <div className="list-row">
+              <div>
+                <div className="primary">Popular shelf</div>
+                <div className="secondary">A row of well-seeded titles at the top of Today</div>
+              </div>
+              <Switch on={cfg.showShelf} label="Popular shelf" onChange={(v) => updateConfig({ showShelf: v })} />
+            </div>
           </div>
         </Section>
+        <p className="hint credits">
+          Names, posters and ratings come from <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noreferrer">Wikipedia</a>.
+        </p>
       </div>
     </div>
   );

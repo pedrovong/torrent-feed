@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-export type Category = 'TV' | 'Movies' | 'Music' | 'Linux' | 'Other';
+export type Category = 'TV' | 'Anime' | 'Movies' | 'Music' | 'Linux' | 'Other';
 
 export interface NormalizedItem {
   info_hash: string;
@@ -21,7 +21,12 @@ export interface NormalizedItem {
 
 export function mapCategory(raw: string | null | undefined, title: string): Category {
   const c = (raw ?? '').toLowerCase();
+  // Newznab/Torznab numbers, as sent by Jackett and Prowlarr: 2000s films, 3000s audio, 5000s TV.
+  const range = /^([235])\d{3}$/.exec(c)?.[1];
+  if (range) return range === '2' ? 'Movies' : range === '3' ? 'Music' : 'TV';
   if (/linux|ubuntu|debian|fedora|arch/.test(c) || /\b(linux|ubuntu|debian|fedora|archlinux|mint)\b.*\.iso|\.iso\b.*\blinux\b/i.test(title)) return 'Linux';
+  if (c.startsWith('xxx')) return 'Other'; // "XXX / Video" is not a film
+  if (/^anime/.test(c)) return 'Anime';
   if (/^tv|television|series/.test(c)) return 'TV';
   if (/^movie|film|video/.test(c)) return 'Movies';
   if (/^audio|music|flac|mp3/.test(c)) return 'Music';

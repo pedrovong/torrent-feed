@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { fetchImageBlobUrl, type ItemImage } from '../api';
-import { navigate } from '../nav';
+import { Icon } from './Icon';
 
 export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return <button role="switch" aria-checked={on} aria-label={label} className={`switch${on ? ' on' : ''}`} onClick={() => onChange(!on)} />;
@@ -12,7 +12,7 @@ export function Chips<T extends string>({ options, value, onChange }: { options:
   return (
     <div className="chips">
       {options.map((o) => (
-        <button key={o} className={`chip${sel.includes(o) ? ' on' : ''}`} onClick={() => onChange(o)}>
+        <button key={o} className={`chip glass${sel.includes(o) ? ' on' : ''}`} onClick={() => onChange(o)}>
           {o}
         </button>
       ))}
@@ -20,23 +20,12 @@ export function Chips<T extends string>({ options, value, onChange }: { options:
   );
 }
 
-export function BackBar() {
-  return (
-    <button className="back" onClick={() => navigate('feed')}>
-      ‹ Today
-    </button>
-  );
-}
-
 export function PageHeader({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <>
-      <BackBar />
-      <div className="head" style={{ paddingTop: 0 }}>
-        <h1 className="title page">{title}</h1>
-        {action}
-      </div>
-    </>
+    <div className="head page-head">
+      <h1 className="title page">{title}</h1>
+      {action}
+    </div>
   );
 }
 
@@ -52,29 +41,17 @@ export function Section({ label, right, children }: { label: string; right?: Rea
   );
 }
 
-/** Keeps NSFW previews unmounted, so nothing is fetched, until the user asks. Resets each time the item is opened. */
-export function NsfwGate({ nsfw, count, children }: { nsfw: boolean; count: number; children: ReactNode }) {
-  const [shown, setShown] = useState(false);
-  if (!nsfw || count === 0) return <>{children}</>;
-  if (!shown) {
-    return (
-      <div className="nsfw-gate">
-        <p className="hint">Hidden because this source is marked NSFW.</p>
-        <button className="pill-btn" onClick={() => setShown(true)}>
-          {count === 1 ? 'Show image' : `Show ${count} images`}
-        </button>
-      </div>
-    );
-  }
+/** Keeps NSFW previews unmounted, so nothing is fetched, until the user asks. */
+export function NsfwGate({ hidden, onShow, label, children }: { hidden: boolean; onShow: () => void; label: string; children: ReactNode }) {
+  if (!hidden) return <>{children}</>;
   return (
-    <>
-      <div className="nsfw-hide">
-        <button className="pill-btn" onClick={() => setShown(false)}>
-          {count === 1 ? 'Hide image' : 'Hide images'}
-        </button>
-      </div>
-      {children}
-    </>
+    <div className="nsfw-gate">
+      <Icon name="hide" size={24} />
+      <p className="hint">Hidden because this source is marked NSFW.</p>
+      <button className="pill-btn" onClick={onShow}>
+        {label}
+      </button>
+    </div>
   );
 }
 

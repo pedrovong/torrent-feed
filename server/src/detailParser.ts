@@ -24,9 +24,29 @@ const IMAGE_FILE = /\.(jpe?g|png|webp|gif)(\?|$)/i;
 const ALLOWED_TAGS = new Set(['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'pre', 'code', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'a', 'div', 'span', 'table', 'tr', 'td', 'th']);
 const DROP_WITH_CONTENT = 'script,style,noscript,iframe,object,embed,form,svg,template,head,title';
 
+const MAX_NESTING = 1000;
+// Tags that close themselves when repeated, so an unclosed one doesn't add a level.
+const FLAT_TAGS = new Set(['area', 'base', 'br', 'col', 'dd', 'dt', 'embed', 'hr', 'img', 'input', 'li', 'link', 'meta', 'option', 'p', 'source', 'td', 'th', 'tr', 'wbr']);
+
+/** cheerio.load, but refuses absurdly deep markup: handling it blocks the whole server for seconds or minutes. */
+function load(html: string, isDocument = true) {
+  const open = new Map<string, number>();
+  let depth = 0;
+  for (const m of html.matchAll(/<(\/?)([a-z][a-z0-9]*)/gi)) {
+    const tag = m[2].toLowerCase();
+    if (FLAT_TAGS.has(tag)) continue;
+    const n = open.get(tag) ?? 0;
+    if (m[1] && !n) continue;
+    open.set(tag, m[1] ? n - 1 : n + 1);
+    depth += m[1] ? -1 : 1;
+    if (depth > MAX_NESTING) throw new Error('Page markup is nested too deeply');
+  }
+  return cheerio.load(html, null, isDocument);
+}
+
 /** Whitelist sanitizer: unknown tags are unwrapped, all attributes dropped except http(s) links. */
 export function sanitizeDescription(html: string): string {
-  const $ = cheerio.load(`<div id="r">${html}</div>`, null, false);
+  const $ = load(`<div id="r">${html}</div>`, false);
   $(DROP_WITH_CONTENT).remove();
   $('#r *').each((_, node) => {
     const el = $(node);
@@ -45,7 +65,12 @@ export function sanitizeDescription(html: string): string {
 /** Plain-text paragraphs for the app; avoids shipping HTML to the client at all. */
 export function htmlToParagraphs(html: string | null): string[] {
   if (!html) return [];
-  const $ = cheerio.load(`<div id="r">${html}</div>`);
+  let $: cheerio.CheerioAPI;
+  try {
+    $ = load(`<div id="r">${html}</div>`);
+  } catch {
+    return [];
+  }
   $('br').replaceWith('\n');
   $('td,th').append(' ');
   $('tr').append('\n');
@@ -77,7 +102,7 @@ function resolveUrl(raw: string | undefined, base: string): string | null {
 }
 
 export function extractImageUrls(html: string, baseUrl: string): string[] {
-  const $ = cheerio.load(`<div id="r">${html}</div>`);
+  const $ = load(`<div id="r">${html}</div>`);
   const urls: string[] = [];
   $('#r img').each((_, el) => {
     const w = Number($(el).attr('width'));
@@ -93,7 +118,7 @@ export function extractImageUrls(html: string, baseUrl: string): string[] {
 }
 
 export function parseDetailPage(pageHtml: string, pageUrl: string): ParsedDetails {
-  const $ = cheerio.load(pageHtml);
+  const $ = load(pageHtml);
   $('script,style,noscript').remove();
 
   let container: ReturnType<typeof $> | null = null;

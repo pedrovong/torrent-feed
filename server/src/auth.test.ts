@@ -150,6 +150,19 @@ describe('passkey sign-in', () => {
     expect((await call('POST', '/auth/login/options', { ip })).status).toBe(200);
   });
 
+  it('sees through addresses made up by the client behind a proxy', async () => {
+    // nginx appends the real address to whatever the client sent.
+    const guess = (i: number) => call('GET', '/status', { token: 'wrong', ip: `198.51.100.${i}, 203.0.113.50` });
+    for (let i = 0; i < 10; i++) expect((await guess(i)).status).toBe(401);
+    expect((await guess(11)).status).toBe(429);
+  });
+
+  it('sends browser hardening headers', async () => {
+    const res = await fetch(`${base}/health`);
+    expect(res.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(res.headers.get('x-frame-options')).toBe('DENY');
+  });
+
   it('renews a session in use and drops an expired one', async () => {
     db.prepare('UPDATE sessions SET renewed_at = 0').run();
     expect((await call('GET', '/status', { cookie })).cookie).toBe(cookie);

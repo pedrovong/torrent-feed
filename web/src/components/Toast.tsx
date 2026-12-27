@@ -30,7 +30,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ show }}>
       {children}
       {toast && (
-        <div className="toast" role="status" key={toast.id}>
+        <div className="toast glass" role="status" key={toast.id}>
           <span>{toast.message}</span>
           {toast.actionLabel && (
             <button

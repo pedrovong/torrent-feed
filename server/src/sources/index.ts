@@ -1,6 +1,9 @@
 import { parseKnaben } from './knaben.js';
 import { parseRss } from './rss.js';
 import type { NormalizedItem } from '../normalize.js';
+import { readCapped } from '../safeFetch.js';
+
+const MAX_FEED_BYTES = 20 * 1024 * 1024;
 
 export interface SourceRow {
   id: number;
@@ -12,6 +15,7 @@ export interface SourceRow {
   interval_min: number;
   headers_json: string | null;
   detail_headers_json: string | null;
+  detail_headers_sites: string | null;
   include_regex: string | null;
   exclude_regex: string | null;
   last_fetched_at: number | null;
@@ -40,8 +44,20 @@ export async function fetchSource(src: Pick<SourceRow, 'url' | 'type' | 'headers
     signal: AbortSignal.timeout(30000),
   });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`.trim());
-  if (src.type === 'knaben') return parseKnaben(await res.json(), src.category_default);
-  return parseRss(await res.text(), src.category_default);
+  const body = (await readCapped(res, MAX_FEED_BYTES)).toString('utf8');
+  if (src.type === 'knaben') return parseKnaben(JSON.parse(body), src.category_default);
+  return parseRss(body, src.category_default);
+}
+
+/** Sites that may receive a source's detail page headers: the ones listed, else the feed's own site. */
+export function detailHeaderSites(src: Pick<SourceRow, 'url' | 'detail_headers_sites'>): string[] {
+  const listed = (src.detail_headers_sites ?? '').split(/[\s,]+/).filter(Boolean);
+  if (listed.length) return listed;
+  try {
+    return [new URL(src.url).hostname.replace(/^(www|api|rss|feeds?)\.(?=.+\.)/, '')];
+  } catch {
+    return [];
+  }
 }
 
 export function detectType(url: string): 'knaben' | 'rss' {
