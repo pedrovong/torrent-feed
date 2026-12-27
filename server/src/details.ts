@@ -3,7 +3,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { IMAGES_DIR } from './config.js';
 import { db, IS_NSFW } from './db.js';
-import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, sanitizeDescription, saysMoreThanTitle, type ParsedDetails } from './detailParser.js';
+import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, pictureLinks, pictureOnPage, sanitizeDescription, saysMoreThanTitle, type ParsedDetails } from './detailParser.js';
 import { safeFetch } from './safeFetch.js';
 import { findPerformers } from './performers.js';
 import { findOnStash, stashConfigured } from './stashdb.js';
@@ -36,6 +36,7 @@ let running = false;
 const THIN_CHARS = 400;
 const GAP_MS = 1500; // be polite to third-party sites
 const MAX_IMAGES = 12; // per item
+const MAX_PICTURE_PAGES = 4; // per item
 const MAX_PARALLEL_IMAGES = 3; // decoding is what uses the memory
 
 /**
@@ -95,6 +96,15 @@ async function fetchDetailPage(url: string, item: ItemForDetails): Promise<Parse
   return parseDetailPage(html, res.url);
 }
 
+async function findPicture(url: string): Promise<string | null> {
+  try {
+    const res = await safeFetch(url, { maxBytes: 1024 * 1024, acceptType: (t) => t.includes('html') });
+    return res.status < 400 ? pictureOnPage(res.body.toString('utf8'), res.url) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function processItem(id: number) {
   const item = db
     .prepare(
@@ -128,6 +138,12 @@ async function processItem(id: number) {
     } catch (e) {
       pageError = e as Error;
     }
+  }
+
+  // Many uploaders link to an image host's pages instead of the images.
+  if (!imageUrls.length) {
+    const found = await Promise.all(pictureLinks(description).slice(0, MAX_PICTURE_PAGES).map(findPicture));
+    imageUrls = found.filter((u) => u !== null);
   }
 
   // No saved headers here: the .torrent is often on a different site from the cookies.

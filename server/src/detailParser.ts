@@ -117,6 +117,24 @@ export function extractImageUrls(html: string, baseUrl: string): string[] {
   return [...new Set(urls)];
 }
 
+/** Links to an image host's page about one picture, such as https://some-image-host/image/abc123. */
+export function pictureLinks(html: string | null): string[] {
+  if (!html) return [];
+  const $ = load(`<div id="r">${html}</div>`);
+  const links = $('#r a[href]')
+    .map((_, el) => $(el).attr('href'))
+    .get()
+    .filter((href) => /^https?:\/\/[^/]*(?:ima?ge?|pic|pix|photo|screen)[^/]*\/(?:image|img|i|view|viewer)[/-][^/]+\/?$/i.test(href) && !IMAGE_FILE.test(href));
+  return [...new Set(links)];
+}
+
+/** The picture that such a page is about. */
+export function pictureOnPage(pageHtml: string, pageUrl: string): string | null {
+  const $ = load(pageHtml);
+  const url = resolveUrl($('meta[property="og:image"]').attr('content') || $('link[rel="image_src"]').attr('href'), pageUrl);
+  return url && !/avatar|logo|favicon/i.test(url) ? url : null;
+}
+
 export function parseDetailPage(pageHtml: string, pageUrl: string): ParsedDetails {
   const $ = load(pageHtml);
   $('script,style,noscript').remove();
