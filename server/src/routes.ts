@@ -4,9 +4,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BUILD_SHA, IMAGES_DIR, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, VERSION } from './config.js';
 import { db, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
-import { artFile, GROUP_KEY, ensureTitle, itemTitle, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
+import { artFile, GROUP_KEY, ensureTitle, itemTitle, refreshFilms, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { htmlToParagraphs, saysMoreThanTitle } from './detailParser.js';
+import { checkTmdbKey, TmdbKeyRejected } from './tmdb.js';
 import { nextPollAt, pollAll, pollSource, prune, dueAt, refileSource } from './ingest.js';
 import { CATEGORIES } from './normalize.js';
 import { registerPickRoutes } from './picks/routes.js';
@@ -462,6 +463,7 @@ export function registerRoutes(app: FastifyInstance) {
     prune_days: Number(getSetting('prune_days')),
     auto_prune: getSetting('auto_prune') === '1',
     prefetch_details: getSetting('prefetch_details') === '1',
+    tmdb_key_set: !!getSetting('tmdb_key'),
   });
 
   app.get('/settings', async () => settingsOut());
@@ -477,12 +479,20 @@ export function registerRoutes(app: FastifyInstance) {
         prune_days: z.number().int().min(1).max(3650).optional(),
         auto_prune: z.boolean().optional(),
         prefetch_details: z.boolean().optional(),
+        tmdb_key: z.string().trim().max(1000).regex(/^[\w.-]*$/, 'That does not look like a TMDB key').optional(), // omit to keep, send "" to clear
       })
       .parse(req.body);
+    if (b.tmdb_key) {
+      await checkTmdbKey(b.tmdb_key).catch((e: Error) => {
+        if (e instanceof TmdbKeyRejected) throw new ApiError(400, 'bad_request', `${e.message}. Copy it again from TMDB's API page.`);
+        throw new ApiError(502, 'tmdb_unreachable', `Not saved, because TMDB couldn't be reached to check the key: ${e.message}`);
+      });
+    }
     for (const [k, v] of Object.entries(b)) {
       if (v === undefined || !(k in SETTING_DEFAULTS)) continue;
       setSetting(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v));
     }
+    if (b.tmdb_key) refreshFilms();
     return settingsOut();
   });
 

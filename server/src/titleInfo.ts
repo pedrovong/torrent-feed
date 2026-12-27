@@ -113,7 +113,7 @@ export const key = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export async function getJson(url: string, { urgent = false, retry = true } = {}): Promise<any> {
   const paced = new URL(url).hostname === 'en.wikipedia.org';

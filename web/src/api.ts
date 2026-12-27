@@ -125,6 +125,7 @@ export interface ServerSettings {
   prune_days: number;
   auto_prune: boolean;
   prefetch_details: boolean;
+  tmdb_key_set: boolean;
 }
 export interface TestResult {
   ok: boolean;

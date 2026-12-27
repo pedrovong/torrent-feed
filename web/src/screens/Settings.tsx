@@ -36,6 +36,46 @@ export function Field({ label, value, onCommit, type = 'text', placeholder }: { 
   );
 }
 
+function FilmSection({ keySet }: { keySet: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  // The key is never sent back, so the field starts empty again after each save.
+  const [saves, setSaves] = useState(0);
+  const save = useMutation({
+    mutationFn: (tmdb_key: string) => api<ServerSettings>('/settings', { method: 'PUT', body: { tmdb_key } }),
+    onSuccess: (data, sent) => {
+      qc.setQueryData(['settings'], data);
+      setSaves((n) => n + 1);
+      toast.show(sent ? 'TMDB key works. Updating films…' : 'TMDB key removed');
+    },
+  });
+  return (
+    <Section label="Film details">
+      <div className="group">
+        <Field key={saves} label="TMDB key" type="password" value="" placeholder={keySet ? '••••••••' : 'Paste your key'} onCommit={(v) => v.trim() && save.mutate(v.trim())} />
+        {keySet && (
+          <button className="list-row" disabled={save.isPending} onClick={() => save.mutate('')}>
+            <span className="link-action" style={{ color: 'var(--error)', fontSize: 15 }}>Remove key</span>
+          </button>
+        )}
+      </div>
+      <div className="hint" style={{ margin: '6px 4px 0', color: save.isError ? 'var(--error)' : undefined }} role="status">
+        {save.isPending ? (
+          'Checking with TMDB…'
+        ) : save.isError ? (
+          (save.error as Error).message
+        ) : keySet ? (
+          'Film posters, plots, ratings and backdrops come from TMDB.'
+        ) : (
+          <>
+            Adds film ratings and backdrops, and faster posters. Free from <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">TMDB’s API page</a>; either the API key or the read access token works.
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
 function SignInSection() {
   const { token } = useConfig();
   const qc = useQueryClient();
@@ -229,6 +269,8 @@ export function Settings() {
           )}
         </div>
 
+        {s && <FilmSection keySet={s.tmdb_key_set} />}
+
         <Section label="Appearance">
           <div className="group">
             <div className="list-row">
@@ -251,7 +293,13 @@ export function Settings() {
           </div>
         </Section>
         <p className="hint credits">
-          Names, posters and ratings come from <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noreferrer">Wikipedia</a>.
+          Names, posters and ratings come from <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noreferrer">Wikipedia</a>
+          {s?.tmdb_key_set && (
+            <>
+              , and films from <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB
+            </>
+          )}
+          .
         </p>
       </div>
     </div>

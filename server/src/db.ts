@@ -189,6 +189,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   prune_days: '30',
   auto_prune: '0',
   prefetch_details: '0',
+  tmdb_key: '',
 };
 
 export function getSetting(key: string): string {

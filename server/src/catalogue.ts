@@ -6,6 +6,7 @@ import { db, IS_NSFW } from './db.js';
 import type { Category } from './normalize.js';
 import { safeFetch } from './safeFetch.js';
 import { sanitizeDescription } from './detailParser.js';
+import { findTmdbFilm, tmdbConfigured, TmdbKeyRejected } from './tmdb.js';
 import { RateLimited } from './wikimedia.js';
 import { alternateNames, cleanTitle, extractToHtml, findFilmPage, getJson, key, parseRelease, type GetJson, type Release } from './titleInfo.js';
 
@@ -111,6 +112,13 @@ async function findShow(names: string[], year: number | null, get: GetJson): Pro
 
 export async function lookupEntry(t: Pick<TitleRow, 'kind' | 'query' | 'query_year'> & { alternates: string[] }, get: GetJson = (url) => getJson(url)): Promise<CatalogueEntry | null> {
   if (t.kind === 'movie') {
+    if (tmdbConfigured()) {
+      const film = await findTmdbFilm(t.query, t.query_year!).catch((e) => {
+        if (e instanceof TmdbKeyRejected) return null; // revoked since it was saved
+        throw e;
+      });
+      if (film) return film;
+    }
     const page = await findFilmPage(t.query, t.query_year!, get);
     if (!page) return null;
     const name = String(page.title).replace(/\s*\([^)]*\)$/, '');
@@ -222,6 +230,12 @@ export async function ensureTitle(titleKey: string | null): Promise<void> {
 }
 
 const markFailed = (id: number) => db.prepare(`UPDATE titles SET status = 'failed', fetched_at = ? WHERE id = ?`).run(Date.now(), id);
+
+/** After a TMDB key is added: look films up again, keeping what is shown until the new details arrive. */
+export function refreshFilms(): void {
+  db.prepare(`UPDATE titles SET status = 'none' WHERE kind = 'movie' AND COALESCE(source, '') != 'TMDB'`).run();
+  startCatalogue();
+}
 
 const running = new Set<TitleRow['kind']>();
 
