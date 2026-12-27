@@ -232,8 +232,18 @@ export function Settings() {
                 ))}
               </div>
             </div>
+            <div className="list-row">
+              <div>
+                <div className="primary">Popular shelf</div>
+                <div className="secondary">A row of well-seeded titles at the top of Today</div>
+              </div>
+              <Switch on={cfg.showShelf} label="Popular shelf" onChange={(v) => updateConfig({ showShelf: v })} />
+            </div>
           </div>
         </Section>
+        <p className="hint credits">
+          Names, posters and ratings come from <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noreferrer">Wikipedia</a>.
+        </p>
       </div>
     </div>
   );

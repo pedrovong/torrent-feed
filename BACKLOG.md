@@ -8,6 +8,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Feed empty state should say "No feeds yet" with an "Add a feed" button when no sources exist (currently shows "Nothing here" + "Poll now", which does nothing without a source). Found 2026-10-03.
 - Album covers for music items (e.g. MusicBrainz + Cover Art Archive); music from Pirate Bay has images only when the uploader links them.
 - Pruned items that are still in a feed reappear as new; consider a tombstone for pruned/hidden hashes.
+- Films have no backdrop, rating or genres (Wikipedia gives only a poster); TMDB would, but needs a free API key.
 
 ## Ideas (from the handoff, not built)
 - Auto-hide / auto-download rules (regex, category, min seeders).
@@ -16,6 +17,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-27: Design refresh: posters, clean names and ratings, one card per episode or film with a version picker, a popular shelf, a new detail page, download progress, a poster grid on computers, and an Anime category. Tested in Chromium at iPhone and desktop sizes; not yet on a real iPhone.
 - 2026-12-27: Pirate Bay descriptions, linked images and file lists via apibay.org, with a later re-check for torrents it doesn't list yet.
 - 2026-12-27: Auto-deploy now tests and boots the image before publishing it, and Settings shows the running build (commit).
 - 2026-12-27: Sources can be marked NSFW in the feed editor; the detail page then keeps that source's images hidden (and unfetched by the browser) until tapped. Items listed by several sources count as NSFW if any of them is marked. `/items` and `/items/:id` return `nsfw`, so any new thumbnail UI should respect it.

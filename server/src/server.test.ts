@@ -156,7 +156,7 @@ describe('title lookup', () => {
     ['[Grp] - Some Show - S01E03 [2160p]', 'TV', { kind: 'tv', name: 'Some Show', season: 1, episode: 3 }],
     ['Some Show Season 3 Complete', 'TV', { kind: 'tv', name: 'Some Show', season: 3, episode: null }],
     ['Blade.Runner.2049.2017.2160p.BluRay', 'Movies', { kind: 'movie', name: 'Blade Runner 2049', year: 2017 }],
-    ['[Grp] Some Show - 115 [4K HEVC]', 'Other', { kind: 'tv', name: 'Some Show', season: null, episode: null }],
+    ['[Grp] Some Show - 115 [4K HEVC]', 'Other', { kind: 'tv', name: 'Some Show', season: null, episode: 115 }],
     ['Some Film (2024) [1080p]', 'Movies', { kind: 'movie', name: 'Some Film', year: 2024 }],
   ] as const)('parses %s', (title, category, want) => {
     expect(parseRelease(title, category)).toMatchObject(want);

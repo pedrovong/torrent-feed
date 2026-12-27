@@ -14,10 +14,11 @@ export interface Config {
   recentFolders: string[];
   feedSort: FeedSort;
   feedOrder: SortOrder;
+  showShelf: boolean;
 }
 
 const KEY = 'torrent-feed-config';
-const defaults: Config = { serverUrl: '', token: '', theme: 'system', recentFolders: [], feedSort: 'date', feedOrder: 'desc' };
+const defaults: Config = { serverUrl: '', token: '', theme: 'system', recentFolders: [], feedSort: 'date', feedOrder: 'desc', showShelf: true };
 
 function load(): Config {
   try {
@@ -54,6 +55,9 @@ export function applyTheme(pref: ThemePref) {
   const root = document.documentElement;
   if (pref === 'system') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', pref);
+  // The browser's own bars should match the page, not the system theme.
+  const dark = isDark(pref);
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => (m.content = dark ? '#0d0e12' : '#f1f2f5'));
 }
 
 export function isDark(pref: ThemePref): boolean {
@@ -67,3 +71,5 @@ export function rememberFolder(dir: string) {
 }
 
 applyTheme(current.theme);
+
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(current.theme));

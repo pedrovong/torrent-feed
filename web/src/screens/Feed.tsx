@@ -3,8 +3,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, itemsQuery, type ItemsPage, type PollResponse, type Status } from '../api';
 import { ItemList } from '../components/ItemList';
 import { Menu, MenuButton } from '../components/Menu';
+import { Icon } from '../components/Icon';
+import { Shelf } from '../components/Shelf';
 import { SkeletonRows } from '../components/SwipeRow';
 import { useToast } from '../components/Toast';
+import { navigate } from '../nav';
 import { updateConfig, useConfig, type FeedSort, type SortOrder } from '../store';
 
 const SORT_OPTIONS: Array<{ value: FeedSort; label: string; natural: SortOrder }> = [
@@ -15,7 +18,7 @@ const SORT_OPTIONS: Array<{ value: FeedSort; label: string; natural: SortOrder }
 ];
 
 export function Feed() {
-  const { feedSort: sort, feedOrder: order } = useConfig();
+  const { feedSort: sort, feedOrder: order, showShelf } = useConfig();
   const [menuOpen, setMenuOpen] = useState(false);
   const [polling, setPolling] = useState(false);
   const [baseline, setBaseline] = useState<number | null>(null);
@@ -32,6 +35,18 @@ export function Feed() {
       ),
     getNextPageParam: (p) => p.next_cursor ?? undefined,
     staleTime: 15_000,
+    // Artwork for new titles is looked up in the background; pick it up as it arrives.
+    refetchInterval: (q) => (q.state.data && q.state.data.pages.length <= 2 && q.state.data.pages.some((p) => p.items.some((i) => i.art_pending)) ? 15_000 : false),
+  });
+
+  // Under the 'items' key so that sending or hiding something updates the shelf too.
+  const popular = useInfiniteQuery({
+    queryKey: ['items', 'popular'],
+    enabled: showShelf && sort === 'date',
+    initialPageParam: undefined,
+    queryFn: ({ signal }) => api<ItemsPage>(itemsQuery({ state: 'new', sort: 'seeders', since_days: 3, limit: 100 }), { signal }),
+    getNextPageParam: () => undefined,
+    staleTime: 60_000,
   });
 
   const status = useQuery({
@@ -76,10 +91,18 @@ export function Feed() {
   const err = feed.error as ApiError | null;
 
   return (
-    <div className="screen">
-      <div className="head">
-        <h1 className="title feed">Today</h1>
-        <MenuButton onClick={() => setMenuOpen(true)} />
+    <div className="screen wide">
+      <div className="head feed-head">
+        <div>
+          <div className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+          <h1 className="title feed">Today</h1>
+        </div>
+        <div className="head-actions">
+          <button className="circle-btn only-phone" onClick={() => navigate('search')} aria-label="Search">
+            <Icon name="search" />
+          </button>
+          <MenuButton onClick={() => setMenuOpen(true)} />
+        </div>
       </div>
       <Menu open={menuOpen} current="feed" onClose={() => setMenuOpen(false)} onRefresh={() => void pollNow()} refreshing={polling} />
 
@@ -102,7 +125,7 @@ export function Feed() {
           onClick={() => updateConfig({ feedOrder: order === 'asc' ? 'desc' : 'asc' })}
           aria-label={order === 'asc' ? 'Ascending, tap for descending' : 'Descending, tap for ascending'}
         >
-          {order === 'asc' ? '↑' : '↓'}
+          <Icon name={order === 'asc' ? 'up' : 'down'} size={16} />
         </button>
       </div>
 
@@ -131,6 +154,8 @@ export function Feed() {
         </div>
       )}
 
+      {showShelf && sort === 'date' && <Shelf title="Popular right now" items={popular.data?.pages[0].items ?? []} screen="feed" />}
+
       <div className="pad">
         {feed.isPending && !err ? (
           <SkeletonRows />
@@ -143,7 +168,7 @@ export function Feed() {
             </button>
           </div>
         ) : (
-          <ItemList items={items} screen="feed" hasNextPage={!!feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={() => feed.fetchNextPage()} />
+          <ItemList items={items} screen="feed" byDay={sort === 'date' && order === 'desc'} hasNextPage={!!feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={() => feed.fetchNextPage()} />
         )}
       </div>
     </div>

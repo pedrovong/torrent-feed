@@ -3,6 +3,8 @@
 A self-hosted web app (installable PWA) for triaging a feed of torrents with swipe gestures, plus the backend that ingests feeds and sends items to Transmission. Design reference: `design_handoff_torrent_feed/`.
 
 - **Swipe right** a row to send it to Transmission, **swipe left** to hide it, **tap** for details. Every action has an Undo toast.
+- **One card per episode or film**, with its poster, name and rating. Swiping sends the best-seeded release (hiding covers all of them); tap the card to pick another version and follow the download. On a computer the feed is a poster grid.
+- Names and artwork come from TVmaze and Wikipedia. The server looks up each show or film once and keeps the images; your devices never contact those sites. Titles that only NSFW sources list are not looked up until you open them.
 - **Backend** (Fastify + SQLite) polls your sources, dedupes by info hash, parses quality tags, serves the API and the built web app from one container.
 - **Sources**: Knaben JSON API and RSS / Atom / Torznab (Jackett, Prowlarr).
 

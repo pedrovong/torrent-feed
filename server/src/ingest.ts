@@ -1,4 +1,5 @@
 import { db, getSetting } from './db.js';
+import { assignTitle, pruneTitles, startCatalogue } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { safeRegex } from './normalize.js';
 import { fetchSource, type SourceRow } from './sources/index.js';
@@ -15,6 +16,9 @@ const insertItem = db.prepare(`
 const insertExtraSource = db.prepare('INSERT OR IGNORE INTO item_extra_sources (item_id, source_id) VALUES (?, ?)');
 const updateItem = db.prepare(`
   UPDATE items SET seeders = @seeders, leechers = @leechers,
+         -- Items stored before anime had its own category were filed under Other.
+         category = CASE WHEN category = 'Other' AND @category = 'Anime' THEN 'Anime' ELSE category END,
+         parsed_v = CASE WHEN category = 'Other' AND @category = 'Anime' THEN 0 ELSE parsed_v END,
          size_bytes = COALESCE(size_bytes, @size_bytes),
          magnet = COALESCE(magnet, @magnet),
          torrent_url = COALESCE(torrent_url, @torrent_url)
@@ -51,7 +55,9 @@ export async function pollSource(id: number): Promise<PollResult> {
           updateItem.run({ ...row, id: existing.id });
           if (existing.source_id !== src.id) insertExtraSource.run(existing.id, src.id);
         } else {
-          newIds.push(Number(insertItem.run(row).lastInsertRowid));
+          const newId = Number(insertItem.run(row).lastInsertRowid);
+          assignTitle(newId, it.title, it.category);
+          newIds.push(newId);
         }
       }
       const count = (db.prepare('SELECT COUNT(*) AS n FROM items WHERE source_id = ?').get(src.id) as { n: number }).n;
@@ -60,6 +66,7 @@ export async function pollSource(id: number): Promise<PollResult> {
       ).run(now, now, count, src.id);
     })();
 
+    startCatalogue();
     if (getSetting('prefetch_details') === '1') newIds.slice(0, 30).forEach((i) => enqueueDetails(i));
     return { ok: true, added: newIds.length, seen };
   } catch (e) {
@@ -93,6 +100,7 @@ export function startScheduler(): () => void {
     const now = Date.now();
     for (const r of rows) if (now >= dueAt(r)) void pollSource(r.id);
   };
+  startCatalogue();
   const handle = setInterval(tick, 30_000);
   setTimeout(tick, 2_000);
   return () => clearInterval(handle);
@@ -106,5 +114,6 @@ export function prune(olderThanDays: number): number {
     .all(cutoff) as Array<{ local_path: string | null }>;
   const res = db.prepare(`DELETE FROM items WHERE published_at < ? AND state != 'sent'`).run(cutoff);
   removeImageFiles(imgs);
+  pruneTitles();
   return res.changes;
 }

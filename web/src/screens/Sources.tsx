@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, type Category, type Source, type Status, type TestResult } from '../api';
+import { Icon } from '../components/Icon';
 import { Section, Switch, PageHeader } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { formatIn, formatRelative } from '../lib';
@@ -83,7 +84,7 @@ export function Sources() {
         <div className="group">
           <div className="list-row">
             <div>
-              <div className="primary">Backend ingest</div>
+              <div className="primary">Automatic checks</div>
               <div className="secondary">
                 {st?.poll_interval_min ? `Polling every ${st.poll_interval_min} min · next in ${formatIn(st.next_poll_at)}` : 'No enabled feeds'}
               </div>
@@ -123,7 +124,7 @@ export function Sources() {
         <Section label="Database">
           <div className="group">
             <div className="list-row">
-              <span className="primary">Torrents indexed</span>
+              <span className="primary">Torrents stored</span>
               <span className="value">{st?.items_total.toLocaleString() ?? '—'}</span>
             </div>
             <div className="list-row">
@@ -153,7 +154,7 @@ export function Sources() {
 
 // ---- feed editor ------------------------------------------------------------
 
-const CATEGORIES: Array<Category | ''> = ['', 'TV', 'Movies', 'Music', 'Linux', 'Other'];
+const CATEGORIES: Array<Category | ''> = ['', 'TV', 'Anime', 'Movies', 'Music', 'Linux', 'Other'];
 
 function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
@@ -227,7 +228,7 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
   return (
     <div className="screen">
       <button className="back" onClick={onClose}>
-        ‹ Sources
+        <Icon name="back" size={18} /> Sources
       </button>
       <div className="head" style={{ paddingTop: 0 }}>
         <h1 className="title page">{source ? 'Edit feed' : 'New feed'}</h1>
