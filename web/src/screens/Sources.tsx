@@ -287,7 +287,7 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
             <div className="list-row">
               <div>
                 <div className="primary">NSFW source</div>
-                <div className="secondary">Image previews stay hidden until you tap to show them.{f.category_default === 'NSFW' && ' Always on for the NSFW category.'}</div>
+                <div className="secondary">Images only show once you open an item.{f.category_default === 'NSFW' && ' Always on for the NSFW category.'}</div>
               </div>
               <Switch on={f.nsfw || f.category_default === 'NSFW'} disabled={f.category_default === 'NSFW'} label="NSFW source" onChange={(v) => set('nsfw', v)} />
             </div>

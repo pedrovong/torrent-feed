@@ -36,6 +36,49 @@ export function Field({ label, value, onCommit, type = 'text', placeholder }: { 
   );
 }
 
+function StashSection({ keySet }: { keySet: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  // The key is never sent back, so the field starts empty again after each save.
+  const [saves, setSaves] = useState(0);
+  const save = useMutation({
+    mutationFn: (stashdb_key: string) => api<ServerSettings>('/settings', { method: 'PUT', body: { stashdb_key } }),
+    onSuccess: (data, sent) => {
+      qc.setQueryData(['settings'], data);
+      qc.removeQueries({ queryKey: ['item'] });
+      setSaves((n) => n + 1);
+      toast.show(sent ? 'StashDB key works' : 'StashDB key removed');
+    },
+  });
+  return (
+    <Section label="NSFW images">
+      <div className="group">
+        <Field key={saves} label="StashDB key" type="password" value="" placeholder={keySet ? '••••••••' : 'Paste your key'} onCommit={(v) => v.trim() && save.mutate(v.trim())} />
+        {keySet && (
+          <button className="list-row" disabled={save.isPending} onClick={() => save.mutate('')}>
+            <span className="link-action" style={{ color: 'var(--error)', fontSize: 15 }}>
+              Remove key
+            </span>
+          </button>
+        )}
+      </div>
+      <div className="hint" style={{ margin: '6px 4px 0', color: save.isError ? 'var(--error)' : undefined }} role="status">
+        {save.isPending ? (
+          'Checking with StashDB…'
+        ) : save.isError ? (
+          (save.error as Error).message
+        ) : keySet ? (
+          'Opening an NSFW item without images looks its title up on StashDB.'
+        ) : (
+          <>
+            Finds covers and performer photos when you open an NSFW item. The key is on your profile at <a href="https://stashdb.org" target="_blank" rel="noreferrer">stashdb.org</a>.
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
 function SignInSection() {
   const { token } = useConfig();
   const qc = useQueryClient();
@@ -228,6 +271,8 @@ export function Settings() {
             </div>
           )}
         </div>
+
+        {s && <StashSection keySet={s.stashdb_key_set} />}
 
         <Section label="Appearance">
           <div className="group">

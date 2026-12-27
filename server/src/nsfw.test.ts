@@ -30,6 +30,7 @@ beforeAll(async () => {
   old.close();
 
   vi.stubEnv('DATA_DIR', dir);
+  vi.stubEnv('CATALOGUE', '0'); // no lookups
   vi.stubGlobal('fetch', async (url: string) => new Response(url.endsWith('/mixed') ? mixed : url.endsWith('/general') ? rss(A, B) : rss(B)));
   ({ db } = await import('./db.js'));
   ({ pollSource } = await import('./ingest.js'));

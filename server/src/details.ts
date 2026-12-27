@@ -2,9 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { IMAGES_DIR } from './config.js';
-import { db } from './db.js';
+import { db, IS_NSFW } from './db.js';
 import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, sanitizeDescription, saysMoreThanTitle, type ParsedDetails } from './detailParser.js';
 import { safeFetch } from './safeFetch.js';
+import { findPerformers } from './performers.js';
+import { findOnStash, stashConfigured } from './stashdb.js';
 import { fetchPirateBay, pirateBayId } from './pirateBay.js';
 import { detailHeaderSites, parseHeaders } from './sources/index.js';
 import type { Category } from './normalize.js';
@@ -25,6 +27,8 @@ interface ItemForDetails {
   detail_headers_json: string | null;
   detail_headers_sites: string | null;
   source_url: string;
+  nsfw: number;
+  poster_source: string | null;
 }
 
 const queue: number[] = [];
@@ -94,8 +98,8 @@ async function fetchDetailPage(url: string, item: ItemForDetails): Promise<Parse
 async function processItem(id: number) {
   const item = db
     .prepare(
-      `SELECT i.id, i.info_hash, i.title_key, i.title, i.category, i.details_source, i.details_url, i.torrent_url, i.description_html,
-              s.detail_headers_json, s.detail_headers_sites, s.url AS source_url
+      `SELECT i.id, i.info_hash, i.title_key, i.title, i.category, i.poster_source, i.details_source, i.details_url, i.torrent_url, i.description_html,
+              s.detail_headers_json, s.detail_headers_sites, s.url AS source_url, ${IS_NSFW} AS nsfw
        FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`,
     )
     .get(id) as ItemForDetails | undefined;
@@ -185,13 +189,56 @@ async function processItem(id: number) {
     }
   }
 
+  if (item.nsfw) await findNsfwImages(item);
+
   // Last, because the app polls until the item leaves 'pending' and would miss images that arrive later.
   db.prepare(`UPDATE items SET details_status = 'ok' WHERE id = ?`).run(id);
+}
+
+/** For an NSFW item whose uploader gave no image: the scene or its performers on StashDB, else performers on Wikidata. */
+async function findNsfwImages(item: ItemForDetails) {
+  if (process.env.CATALOGUE === '0') return;
+  const okImages = () => db.prepare(`SELECT id, source_url, local_path FROM item_images WHERE item_id = ? AND status = 'ok'`).all(item.id) as Array<{ id: number; source_url: string; local_path: string }>;
+  const before = okImages();
+  // `item` was read before this visit, so its poster_source says whether these were looked up last time.
+  if (before.length && !item.poster_source) return;
+  const setSource = db.prepare('UPDATE items SET poster_source = ? WHERE id = ?');
+  if (before.length) setSource.run(item.poster_source, item.id);
+
+  let error: Error | null = null;
+  const use = async (source: string, urls: string[]) => {
+    for (const u of urls) {
+      db.prepare(`DELETE FROM item_images WHERE item_id = ? AND source_url = ? AND status = 'failed'`).run(item.id, u); // try it again
+      const r = db.prepare('INSERT OR IGNORE INTO item_images(item_id, source_url) VALUES (?, ?)').run(item.id, u);
+      if (r.changes) await cacheImage(Number(r.lastInsertRowid), u);
+    }
+    if (!okImages().some((m) => urls.includes(m.source_url))) {
+      error ??= new Error('the image would not load');
+      return false;
+    }
+    setSource.run(source, item.id);
+    // These replace whatever an earlier visit found.
+    const old = before.filter((m) => !urls.includes(m.source_url));
+    for (const m of old) db.prepare('DELETE FROM item_images WHERE id = ?').run(m.id);
+    removeImageFiles(old);
+    return true;
+  };
+
+  if (stashConfigured()) {
+    const hit = await findOnStash(item.title).catch((e: Error) => void (error = e));
+    if (hit && (await use(`StashDB (${hit.about})`, hit.image_urls))) return;
+  }
+  const people = await findPerformers(item.title).catch((e: Error) => void (error ??= e));
+  if (people?.length) await use(`Wikimedia Commons (${people.map((p) => p.name).join(', ')})`, people.map((p) => p.image_url));
+  // An error on record is what makes a later visit try again.
+  if (error) db.prepare('UPDATE items SET details_error = COALESCE(details_error, ?) WHERE id = ?').run(`Image lookup: ${(error as Error).message}`.slice(0, 300), item.id);
 }
 
 async function cacheImage(imageId: number, url: string) {
   try {
     const res = await safeFetch(url, {
+      // Wikimedia limits generic browser names sooner.
+      headers: new URL(url).hostname.endsWith('.wikimedia.org') ? { 'user-agent': 'TorrentFeed/0.1' } : {},
       timeoutMs: 15000,
       maxBytes: 10 * 1024 * 1024,
       acceptType: (t) => t.startsWith('image/') && !t.includes('svg'),

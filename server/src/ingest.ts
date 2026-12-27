@@ -1,4 +1,4 @@
-import { db, getSetting } from './db.js';
+import { db, getSetting, IS_NSFW } from './db.js';
 import { assignTitle, pruneTitles, startCatalogue } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { fileUnder, safeRegex, type Category } from './normalize.js';
@@ -103,7 +103,11 @@ export async function pollSource(id: number): Promise<PollResult> {
     })();
 
     startCatalogue();
-    if (getSetting('prefetch_details') === '1') newIds.slice(0, 30).forEach((i) => enqueueDetails(i));
+    if (getSetting('prefetch_details') === '1') {
+      // Nothing about NSFW items is looked up until someone opens them.
+      const nsfw = db.prepare(`SELECT ${IS_NSFW} FROM items i WHERE i.id = ?`).pluck();
+      newIds.filter((i) => !nsfw.get(i)).slice(0, 30).forEach((i) => enqueueDetails(i));
+    }
     return { ok: true, added: newIds.length, seen };
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);

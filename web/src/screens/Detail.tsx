@@ -7,7 +7,7 @@ import { SentTag, formatEta, progressText, sentClass, useDownloads } from '../co
 import { Icon } from '../components/Icon';
 import { Seeders } from '../components/SwipeRow';
 import { useToast } from '../components/Toast';
-import { ImageBlock, NsfwGate, Section } from '../components/ui';
+import { ImageBlock, Section } from '../components/ui';
 import { formatAge, formatSize, haptic, subtitle, tint } from '../lib';
 import { closeItem, type Screen } from '../nav';
 import { rememberFolder, useConfig } from '../store';
@@ -33,7 +33,6 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
 
   const [folder, setFolder] = useState<string | null>(null);
   const downloadDir = folder ?? settings?.download_dir ?? '';
-  const [reveal, setReveal] = useState(false);
   const [allVersions, setAllVersions] = useState(false);
 
   // Part of what smart picks learn from; nothing depends on it arriving.
@@ -124,7 +123,6 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
     qc.invalidateQueries({ queryKey: ['item', id] });
   };
 
-  const covered = !!item?.nsfw && !reveal;
   const images = item?.images ?? [];
   // The catalogue's poster is already at the top of the page.
   const extraImages = item?.poster && item.poster_source ? [] : images.filter((i) => i.status !== 'failed');
@@ -153,14 +151,9 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
           {!item && !error && <div className="empty detail-wait skeleton">Loading…</div>}
           {item && (
             <>
-              <Hero item={item} covered={covered} />
+              <Hero item={item} />
 
               <div className="detail-body">
-                {covered && item.poster && (
-                  <button className="pill-btn" style={{ marginBottom: 14 }} onClick={() => setReveal(true)}>
-                    Show artwork
-                  </button>
-                )}
                 {item.genres.length > 0 && (
                   <div className="tags">
                     {item.genres.map((t) => (
@@ -203,7 +196,7 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
                     {item.details_status === 'ok' && (item.details_source || item.details_error) && (
                       <p className="hint">
                         {item.details_source ? `About this title, from ${item.details_source}. ` : ''}
-                        {item.details_error ? "The uploader's own page couldn't be loaded." : ''}
+                        {item.details_error ? (item.details_error.startsWith('Image lookup') ? "Images couldn't be looked up." : "The uploader's own page couldn't be loaded.") : ''}
                       </p>
                     )}
                     {item.details_url && (
@@ -219,22 +212,12 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
                 {(extraImages.length > 0 || failedImages > 0) && (
                   <Section
                     label="Images"
-                    right={
-                      item.nsfw && reveal ? (
-                        <button className="link-action small" onClick={() => setReveal(false)}>
-                          Hide images
-                        </button>
-                      ) : failedImages ? (
-                        `${failedImages} couldn't be loaded`
-                      ) : undefined
-                    }
+                    right={failedImages ? `${failedImages} couldn't be loaded` : undefined}
                   >
-                    <NsfwGate hidden={covered && extraImages.length > 0} onShow={() => setReveal(true)} label={extraImages.length === 1 ? 'Show image' : `Show ${extraImages.length} images`}>
-                      {extraImages.map((im) => (
-                        <ImageBlock key={im.id} image={im} />
-                      ))}
-                      {item.poster_source && images.some((i) => i.status === 'ok') && <p className="hint">Poster from {item.poster_source}, not from the uploader.</p>}
-                    </NsfwGate>
+                    {extraImages.map((im) => (
+                      <ImageBlock key={im.id} image={im} />
+                    ))}
+                    {item.poster_source && images.some((i) => i.status === 'ok') && <p className="hint">{item.nsfw ? 'Images' : 'Poster'} from {item.poster_source}, not from the uploader.</p>}
                   </Section>
                 )}
 
@@ -329,17 +312,18 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
   );
 }
 
-/** Artwork, name and rating. While covered it shows no image and requests none. */
-function Hero({ item, covered }: { item: ItemDetail; covered: boolean }) {
+/** Artwork, name and rating. NSFW items show theirs too: opening one is what asks for it. */
+function Hero({ item }: { item: ItemDetail }) {
+  const poster = item.poster ?? (item.nsfw ? item.images.find((i) => i.status === 'ok')?.url : null) ?? null;
   const facts = [subtitle(item), item.origin ?? item.source_name, `${formatAge(item.published_at)}${formatAge(item.published_at) === 'now' ? '' : ' ago'}`].filter(Boolean);
   return (
-    <header className={`hero${!covered && item.backdrop ? ' wide' : ''}`}>
-      {!covered && (item.backdrop ?? item.poster) && (
-        <LazyImage key={item.backdrop ?? item.poster} path={(item.backdrop ?? item.poster)!} className={`hero-bg${item.backdrop ? '' : ' blurred'}`} />
+    <header className={`hero${item.backdrop ? ' wide' : ''}`}>
+      {(item.backdrop ?? poster) && (
+        <LazyImage key={item.backdrop ?? poster} path={(item.backdrop ?? poster)!} className={`hero-bg${item.backdrop ? '' : ' blurred'}`} />
       )}
       <div className="hero-row">
         <div className="hero-poster">
-          <Poster item={covered ? item : { ...item, nsfw: false }} />
+          <Poster item={poster ? { ...item, poster, nsfw: false } : item} />
         </div>
         <div className="hero-text">
           <h1 className="detail-title">{item.name}</h1>
