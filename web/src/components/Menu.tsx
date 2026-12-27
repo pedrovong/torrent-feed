@@ -5,9 +5,9 @@ import { Icon, type IconName } from './Icon';
 
 const ITEMS: Array<{ screen: Screen; label: string; icon: IconName }> = [
   { screen: 'feed', label: 'Feed', icon: 'feed' },
+  { screen: 'picks', label: 'Picks', icon: 'star' },
   { screen: 'search', label: 'Search', icon: 'search' },
   { screen: 'sources', label: 'Sources', icon: 'sources' },
-  { screen: 'picks', label: 'Smart picks', icon: 'star' },
   { screen: 'settings', label: 'Settings', icon: 'settings' },
 ];
 

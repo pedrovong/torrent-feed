@@ -26,7 +26,7 @@ cd server && npm install && API_TOKEN=devtoken npm run dev
 cd web && npm install && npm run dev
 ```
 
-Open http://localhost:5173 and sign in with the API token. Then **Menu → Sources → Add** and paste a feed URL, e.g. your Knaben query:
+Open http://localhost:5173 and sign in with the API token. Then **Sources → Add** and paste a feed URL, e.g. your Knaben query:
 
 ```
 https://api.knaben.org/v2/browse?c=2000000%2C1001000&t=thepiratebay%2C1337x&o=date&d=desc&s=100&f=0&xxx&unsafe&dead&seen=604800
@@ -108,19 +108,19 @@ Sign in once with the API token at your `https://` address and choose **Add a pa
 | `TRUST_PROXY` | private networks | Addresses or ranges of reverse proxies to believe, comma separated. Only needed if your proxy has a public address. |
 | `DATA_DIR` | `/data` | SQLite DB and cached images. **Back this up.** |
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | |
-| `OLLAMA_URL` | empty | Starting value for the Ollama address on the Smart picks screen. |
+| `OLLAMA_URL` | empty | Starting value for the Ollama address on the Picks tab. |
 | `ALLOW_PRIVATE_HOSTS` | off | Set `1` only for testing: disables the SSRF guard on detail pages and images. |
 
 ## Smart picks
 
-Menu → **Smart picks**. Every new item gets a score out of 100 for how well it matches what you like, with a short reason. Sort Today by **For you** to see the best first. Nothing about your taste leaves your server.
+The **Picks** tab (at the bottom on a phone, at the top on a computer). Every new item gets a score out of 100 for how well it matches what you like, with a short reason. Sort Today by **For you** to see the best first. Nothing about your taste leaves your server.
 
 **What it learns from:** what you send, hide and undo (kept even after items are pruned), your Jellyfin watch history, and what Transmission holds. Finished, rewatched and favourite titles count for a title, abandoned ones against. Things you already have are not suggested again.
 
 **Set it up** (both optional; picks work with neither, less cleverly):
 
-1. *Jellyfin*: in Jellyfin, Dashboard → API Keys → add one. Enter the address (e.g. `http://<nas-ip>:8096`) and key on the Smart picks screen. The app only reads.
-2. *GPU*: in TrueNAS, Apps → Discover Apps → install **Ollama**, and under *Resources Configuration* tick your NVIDIA card. Enter `http://<nas-ip>:30068` (the app's default port) on the Smart picks screen. The model (`embeddinggemma`, about 620 MB) downloads by itself. Ollama has no password, so don't publish it through your reverse proxy.
+1. *Jellyfin*: in Jellyfin, Dashboard → API Keys → add one. Enter the address (e.g. `http://<nas-ip>:8096`) and key on the Picks tab. The app only reads.
+2. *GPU*: in TrueNAS, Apps → Discover Apps → install **Ollama**, and under *Resources Configuration* tick your NVIDIA card. Enter `http://<nas-ip>:30068` (the app's default port) on the Picks tab. The model (`embeddinggemma`, about 620 MB) downloads by itself. Ollama has no password, so don't publish it through your reverse proxy.
 
 The model runs in short batches, is unloaded straight afterwards, and waits while Jellyfin is converting video. This app's own container needs no GPU access.
 
@@ -164,7 +164,7 @@ All under `/api`, `Authorization: Bearer <token>` (or a passkey session cookie p
 ## Notes and deviations from the handoff
 
 - **Web, not native**: the token, if used instead of a passkey, lives in `localStorage` (no Keychain in browsers), and haptics use `navigator.vibrate`, which works on Android but not iOS Safari.
-- **No tab bar**; navigation is the `⋯` menu and "‹ Today" back buttons, as specified. Routes are hash-based, so the browser/OS back gesture closes the detail.
+- **Tab bar** instead of the specified `⋯`-only navigation: Feed, Picks, Sources, Settings and a separate Search button, floating at the bottom on phones and at the top on computers. The `⋯` menu holds Refresh feeds and the theme switch. Routes are hash-based, so the browser/OS back gesture closes the detail.
 - **"Download to"** is a text field with your recent folders (Transmission's RPC can't list directories), defaulting to the folder in Settings.
 - **Feed window**: "Today" shows new + sent items from the last 7 days (matching your Knaben `seen=604800`). Hiding is permanent until Undo; deleting old items (Sources → Database, off by default) removes items older than N days every 6 hours, except ones you sent.
 - **Deleted items stay deleted**: the server remembers their hashes until no feed has listed them for 90 days.

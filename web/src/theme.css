@@ -1662,7 +1662,8 @@ button.glass:active {
   }
   .tabs {
     flex: none;
-    width: 330px;
+    width: calc(var(--n) * 110px);
+    max-width: none;
   }
   .tabs button,
   .nav-search {
