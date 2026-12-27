@@ -18,6 +18,9 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-28: Pull down on Today refreshes the feeds again. The 2026-10-03 freeze is avoided by claiming the touch before iOS scrolls and moving only an indicator, not the page. Tested with touch input in Chromium; awaiting an iPhone check.
+- 2026-12-28: Pressing the current tab (Feed twice from elsewhere) goes back to the top.
+- 2026-12-28: Eye button in the bar shows or hides images on NSFW cards, off by default and remembered per device. While on, images are looked up for cards that stay on screen, not only for opened items.
 - 2026-12-28: NSFW images: performers are found anywhere in a title (after a site name, a year or other words), and screenshots that the uploader only links to (image host pages) are shown.
 - 2026-12-27: NSFW images are also looked up when the uploader's page is blocked (1337x); before, a blocked page ended the visit.
 - 2026-12-27: Sites with both an IPv4 and an IPv6 address that take over 250 ms to answer (StashDB, seen from Australia) can be reached; before, every connection ended in "fetch failed".

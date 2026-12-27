@@ -42,6 +42,11 @@ export function haptic(ms = 12) {
   }
 }
 
+export function scrollToTop() {
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
+}
+
 const wide = window.matchMedia('(min-width: 900px)');
 /** True when there is room for the poster grid instead of the swipe list. */
 export function useWide(): boolean {

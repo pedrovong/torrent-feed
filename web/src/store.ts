@@ -17,10 +17,12 @@ export interface Config {
   feedOrder: SortOrder;
   feedCategory: Category | ''; // '' = all but NSFW
   showShelf: boolean;
+  /** Show images on NSFW cards; also lets the server look for them. */
+  nsfwImages: boolean;
 }
 
 const KEY = 'torrent-feed-config';
-const defaults: Config = { serverUrl: '', token: '', theme: 'system', recentFolders: [], feedSort: 'date', feedOrder: 'desc', feedCategory: '', showShelf: true };
+const defaults: Config = { serverUrl: '', token: '', theme: 'system', recentFolders: [], feedSort: 'date', feedOrder: 'desc', feedCategory: '', showShelf: true, nsfwImages: false };
 
 function load(): Config {
   try {

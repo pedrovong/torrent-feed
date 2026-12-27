@@ -4,10 +4,11 @@ import { api, ApiError, CATEGORIES, itemsQuery, type Category, type ItemsPage, t
 import { ItemList } from '../components/ItemList';
 import { Menu, MenuButton } from '../components/Menu';
 import { Icon } from '../components/Icon';
+import { PullToRefresh } from '../components/PullToRefresh';
 import { Shelf } from '../components/Shelf';
 import { SkeletonRows } from '../components/SwipeRow';
 import { useToast } from '../components/Toast';
-import { tint } from '../lib';
+import { scrollToTop, tint } from '../lib';
 import { updateConfig, useConfig, type FeedSort, type SortOrder } from '../store';
 
 const SORT_OPTIONS: Array<{ value: FeedSort; label: string; natural: SortOrder }> = [
@@ -113,6 +114,7 @@ export function Feed() {
 
   return (
     <div className="screen wide ambient" style={glow(popular.data?.pages[0].items)}>
+      <PullToRefresh busy={polling} onRefresh={() => void pollNow()} />
       <div className="head feed-head">
         <div>
           <div className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
@@ -159,7 +161,7 @@ export function Feed() {
           <button
             className="glass"
             onClick={() => {
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              scrollToTop();
               void refresh();
             }}
           >
