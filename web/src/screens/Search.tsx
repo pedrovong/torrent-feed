@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, itemsQuery, type ItemsPage } from '../api';
+import { Icon } from '../components/Icon';
 import { ItemList } from '../components/ItemList';
 import { SkeletonRows } from '../components/SwipeRow';
 import { Chips, PageHeader } from '../components/ui';
@@ -43,9 +44,10 @@ export function Search() {
   const total = res.data?.pages[0]?.total;
 
   return (
-    <div className="screen">
+    <div className="screen wide">
       <PageHeader title="Search" />
       <div className="search-wrap">
+        <Icon name="search" size={18} />
         <input
           className="input"
           type="search"
@@ -53,11 +55,11 @@ export function Search() {
           placeholder="Search titles"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          style={{ paddingRight: 36 }}
+          style={{ paddingLeft: 42, paddingRight: 40 }}
         />
         {text && (
           <button className="clear" aria-label="Clear" onClick={() => setText('')}>
-            ✕
+            <Icon name="close" size={16} />
           </button>
         )}
       </div>
@@ -73,7 +75,7 @@ export function Search() {
         ) : (
           <>
             <div className="hint" style={{ margin: '0 4px 8px' }}>
-              {total} result{total === 1 ? '' : 's'} in backend database
+              {total?.toLocaleString()} release{total === 1 ? '' : 's'} found
             </div>
             {items.length === 0 ? (
               <div className="empty">No matches.</div>

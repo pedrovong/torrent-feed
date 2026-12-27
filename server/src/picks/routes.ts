@@ -18,6 +18,7 @@ const settingsBody = z
     auto_max_gb_per_day: z.number().min(1).max(5000),
     auto_min_seeders: z.number().int().min(1).max(10_000),
     auto_min_free_gb: z.number().min(1).max(1_000_000),
+    auto_min_resolution: z.union([z.literal(480), z.literal(720), z.literal(1080), z.literal(2160)]),
   })
   .partial();
 
@@ -32,6 +33,7 @@ const settingsOut = () => ({
   auto_max_gb_per_day: Number(pickSetting('auto_max_gb_per_day')),
   auto_min_seeders: Number(pickSetting('auto_min_seeders')),
   auto_min_free_gb: Number(pickSetting('auto_min_free_gb')),
+  auto_min_resolution: Number(pickSetting('auto_min_resolution')),
 });
 
 function overview() {

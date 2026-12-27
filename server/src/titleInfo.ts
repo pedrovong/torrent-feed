@@ -1,3 +1,4 @@
+import * as cheerio from 'cheerio';
 import { sanitizeDescription } from './detailParser.js';
 import type { Category } from './normalize.js';
 import { safeFetch } from './safeFetch.js';
@@ -13,6 +14,8 @@ export interface Release {
   year: number | null;
   season: number | null;
   episode: number | null;
+  /** Last episode when the release covers a range. */
+  episode_end: number | null;
 }
 
 export interface TitleInfo {
@@ -20,6 +23,11 @@ export interface TitleInfo {
   image_urls: string[];
   source: string;
 }
+
+/** Feeds sometimes escape titles twice, leaving "Minions &amp; Monsters". */
+const decode = (s: string) => s.replace(/&(?:#\d+|#x[\da-f]+|[a-z]+\d*);/gi, (e) => cheerio.load(e).text());
+
+const SEASON_SUFFIX = /\s+(?:(\d{1,2})(?:st|nd|rd|th)\s+season|season\s+(\d{1,2})|s(\d{1,2}))$/i;
 
 const tidy = (s: string) =>
   s
@@ -31,24 +39,67 @@ const tidy = (s: string) =>
     .trim();
 
 /** Returns null unless the title clearly names an episode, a season or a dated film. */
-export function parseRelease(title: string, category: Category): Release | null {
-  const ep = /^(.+?)[\s._\-([]+(?:s(\d{1,2})(?:[\s._-]*e(\d{1,3}))?|(\d{1,2})x(\d{2,3})|season[\s._]+(\d{1,2}))(?![a-z\d])/i.exec(title);
-  if (ep && (category === 'TV' || ep[3] || ep[5])) {
+export function parseRelease(raw: string, category: Category): Release | null {
+  const title = decode(raw);
+  const episodic = category === 'TV' || category === 'Anime';
+  const ep = /^(.+?)[\s._\-([]+(?:s(\d{1,2})(?:[\s._-]*e(\d{1,4}))?|(\d{1,2})x(\d{2,3})|season[\s._]+(\d{1,2}))(?![a-z\d])/i.exec(title);
+  if (ep && (episodic || ep[3] || ep[5])) {
     let name = tidy(ep[1]);
     const y = /^(.+?)[\s(]+((?:19|20)\d{2})\)?$/.exec(name);
     if (y) name = tidy(y[1]);
     if (!name) return null;
-    return { kind: 'tv', name, year: y ? Number(y[2]) : null, season: Number(ep[2] ?? ep[4] ?? ep[6]), episode: ep[3] ?? ep[5] ? Number(ep[3] ?? ep[5]) : null };
+    const rest = title.slice(ep[0].length);
+    // "Show S02 / Other name - 25 [1080p]" puts the number after the season.
+    const number = ep[3] ?? ep[5] ?? /\s-\s(\d{1,4})(?:v\d)?(?=\s*(?:[([]|$))/.exec(rest)?.[1];
+    const end = ep[3] ? /^\s?-\s?e?(\d{1,4})(?![a-z\d])/i.exec(rest)?.[1] : undefined;
+    return {
+      kind: 'tv',
+      name,
+      year: y ? Number(y[2]) : null,
+      season: Number(ep[2] ?? ep[4] ?? ep[6]),
+      episode: number ? Number(number) : null,
+      episode_end: end && Number(end) > Number(number) ? Number(end) : null,
+    };
   }
-  // Fansub numbering: "[Group] Show - 12 [1080p]".
-  const fansub = /^\[[^\]]+\]\s*(.+?)\s+-\s+\d{1,4}(?:v\d)?(?=\s*(?:[([]|$))/i.exec(title);
-  if (fansub && tidy(fansub[1])) return { kind: 'tv', name: tidy(fansub[1]), year: null, season: null, episode: null };
+  // Fansub numbering: "[Group] Show - 12 [1080p]", or "[Group] Show (01-24)" for a batch.
+  const fansub = /^\[[^\]]+\]\s*(.+?)\s+-\s+(\d{1,4})(?:v\d)?(?=\s*(?:[([]|$))/i.exec(title) ?? /^\[[^\]]+\]\s*(.+?)\s+\((\d{1,4})-(\d{1,4})\)/.exec(title);
+  if (fansub && tidy(fansub[1])) {
+    const name = tidy(fansub[1]);
+    const suffix = SEASON_SUFFIX.exec(name);
+    const season = suffix ? Number(suffix[1] ?? suffix[2] ?? suffix[3]) : null;
+    return { kind: 'tv', name: name.replace(SEASON_SUFFIX, ''), year: null, season, episode: Number(fansub[2]), episode_end: fansub[3] ? Number(fansub[3]) : null };
+  }
   if (category !== 'Movies') return null;
   // The last year wins, so "Blade Runner 2049 2017" keeps 2049 in the name.
   const years = [...title.matchAll(/(?<=[\s._([-])(?:19|20)\d{2}(?=$|[\s._)\]-])/g)].filter((m) => Number(m[0]) <= new Date().getFullYear() + 1);
   const m = years.at(-1);
   const name = m && tidy(title.slice(0, m.index));
-  return name ? { kind: 'movie', name, year: Number(m[0]), season: null, episode: null } : null;
+  return name ? { kind: 'movie', name, year: Number(m[0]), season: null, episode: null, episode_end: null } : null;
+}
+
+const JUNK = /[\s._([-]+(?:2160p|1440p|1080[pi]|720p|576p|480p|4k|uhd|web[-. ]?(?:dl|rip)|blu-?ray|b[dr]rip|dvd(?:rip|5|9)?|hdtv|remux|x26[45]|h\.?26[45]|hevc|avc|av1|xvid|flac|mp3|aac|320[_ ]?kbps|repack|proper|multi)(?![a-z\d])[\s\S]*$/i;
+
+/** A readable name for releases that aren't an episode or a dated film: drops group tags and encoding details. */
+export function cleanTitle(raw: string): string {
+  const title = decode(raw);
+  const noGroup = title.replace(/^(?:\s*\[[^\]]*\]\s*)+(?=\S)/, '');
+  const cut = noGroup.replace(JUNK, '');
+  // Dots stand for spaces only when the name has no spaces of its own.
+  const spaced = /\s/.test(cut.trim()) ? cut.replace(/_+/g, ' ') : cut.replace(/[._]+/g, ' ');
+  const out = spaced
+    .replace(/\s*(?:\[[^\]]*\]|【[^】]*】)/g, ' ')
+    .replace(/[\s\-–|/([{]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return out.length > 1 ? out : title.trim();
+}
+
+/** Other names a release lists for the same show, e.g. "(Ao no Hako, Multi-Subs)". */
+export function alternateNames(title: string): string[] {
+  const inside = [...title.matchAll(/\(([^()]+)\)|\[([^[\]]+)\]/g)].flatMap((m) => (m[1] ?? m[2]).split(/\s*[,;]\s*/));
+  return [...new Set(inside.map((s) => s.replace(/\s+(?:season\s+\d+|\d(?:nd|rd|th|st)\s+season)\b.*$/i, '').trim()))]
+    .filter((s) => /^[\p{L}][\p{L}\p{N}\s:'’!?.-]{4,}$/u.test(s) && !/\b(subs?|audio|dual|multi|web|raws?|batch|aac|flac|avc|hevc|bit|mp4|mkv|vostfr|french|1080p|720p)\b/i.test(s))
+    .slice(0, 2);
 }
 
 export const key = (s: string) =>
@@ -63,7 +114,7 @@ export const key = (s: string) =>
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-async function getJson(url: string, retry = true): Promise<any> {
+export async function getJson(url: string, retry = true): Promise<any> {
   // Never pass a source's saved headers here: those cookies belong to the source site.
   const res = await safeFetch(url, { headers: { accept: 'application/json', 'user-agent': 'TorrentFeed/0.1' }, maxBytes: 2 * 1024 * 1024, acceptType: (t) => t.includes('json') });
   if (res.status === 404) return null;
@@ -74,7 +125,7 @@ async function getJson(url: string, retry = true): Promise<any> {
   if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
   return JSON.parse(res.body.toString('utf8'));
 }
-type GetJson = (url: string) => Promise<any>;
+export type GetJson = (url: string) => Promise<any>;
 
 async function lookupTv(r: Release, get: GetJson): Promise<TitleInfo | null> {
   const hits = (await get(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(r.name)}`)) as Array<{ show: any }> | null;
@@ -91,10 +142,11 @@ async function lookupTv(r: Release, get: GetJson): Promise<TitleInfo | null> {
   return { description_html: sanitizeDescription(html), image_urls: image ? [image] : [], source: 'TVmaze' };
 }
 
-async function lookupMovie(r: Release, get: GetJson): Promise<TitleInfo | null> {
+/** The film's own Wikipedia page: same name, right year, and described as a film. */
+export async function findFilmPage(name: string, year: number, get: GetJson): Promise<any | null> {
   const params = new URLSearchParams({
     action: 'query', format: 'json', formatversion: '2',
-    generator: 'search', gsrsearch: `${r.name} ${r.year} film`, gsrlimit: '5',
+    generator: 'search', gsrsearch: `${name} ${year} film`, gsrlimit: '5',
     prop: 'extracts|pageimages|description', exintro: '1', explaintext: '1', exlimit: 'max',
     piprop: 'thumbnail', pithumbsize: '800', pilicense: 'any', pilimit: 'max',
   });
@@ -103,12 +155,18 @@ async function lookupMovie(r: Release, get: GetJson): Promise<TitleInfo | null> 
   const page = pages.find((p) => {
     const about = `${p.description ?? ''} ${String(p.extract ?? '').slice(0, 300)}`;
     // Release years differ by one between festivals, regions and release names.
-    const yearOk = [r.year! - 1, r.year!, r.year! + 1].some((y) => about.includes(String(y)));
-    return key(String(p.title).replace(/\s*\([^)]*\)$/, '')) === key(r.name) && /\b(film|movie|documentary)\b/i.test(about) && yearOk;
+    const yearOk = [year - 1, year, year + 1].some((y) => about.includes(String(y)));
+    return key(String(p.title).replace(/\s*\([^)]*\)$/, '')) === key(name) && /\b(film|movie|documentary)\b/i.test(about) && yearOk;
   });
-  if (!page?.extract) return null;
-  const html = String(page.extract).split(/\n+/).filter(Boolean).map((p) => `<p>${escapeHtml(p)}</p>`).join('');
-  return { description_html: html, image_urls: page.thumbnail?.source ? [page.thumbnail.source] : [], source: 'Wikipedia' };
+  return page?.extract ? page : null;
+}
+
+export const extractToHtml = (text: string) => text.split(/\n+/).filter(Boolean).map((p) => `<p>${escapeHtml(p)}</p>`).join('');
+
+async function lookupMovie(r: Release, get: GetJson): Promise<TitleInfo | null> {
+  const page = await findFilmPage(r.name, r.year!, get);
+  if (!page) return null;
+  return { description_html: extractToHtml(String(page.extract)), image_urls: page.thumbnail?.source ? [page.thumbnail.source] : [], source: 'Wikipedia' };
 }
 
 // Episodes and re-releases of one title arrive together; don't ask the catalogue again for each.

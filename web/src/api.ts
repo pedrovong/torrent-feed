@@ -1,6 +1,6 @@
 import { getConfig } from './store';
 
-export type Category = 'TV' | 'Movies' | 'Music' | 'Linux' | 'Other';
+export type Category = 'TV' | 'Anime' | 'Movies' | 'Music' | 'Linux' | 'Other';
 export type ItemState = 'new' | 'sent' | 'hidden';
 
 export interface ListItem {
@@ -18,6 +18,24 @@ export interface ListItem {
   nsfw: boolean;
   /** How well it matches past choices, 0 to 100; null until it has been scored. */
   score: number | null;
+  /** Readable name: the show or film if it was recognised, else the release name without the clutter. */
+  name: string;
+  year: number | null;
+  season: number | null;
+  /** "12", or "1-7" for a batch. */
+  episode: string | null;
+  /** Releases with the same group are versions of one episode or film. */
+  group: string | null;
+  rating: number | null;
+  genres: string[];
+  /** Where the name, poster and rating came from. */
+  catalogue: string | null;
+  poster: string | null;
+  backdrop: string | null;
+  /** "hue saturation" of the artwork's main colour. */
+  color: string | null;
+  art_pending: boolean;
+  /** Why this was picked for the user; only set on picks. */
   score_reason: string | null;
 }
 export interface ItemsPage {
@@ -34,6 +52,9 @@ export interface ItemImage {
   url: string;
 }
 export interface ItemDetail extends ListItem {
+  cast: string[];
+  /** Every version of this episode or film, this one included. Empty when it wasn't recognised. */
+  releases: ListItem[];
   origin: string | null;
   info_hash: string | null;
   magnet: string | null;
@@ -46,6 +67,12 @@ export interface ItemDetail extends ListItem {
   poster_source: string | null;
   files: Array<{ path: string; size_bytes: number | null }>;
   images: ItemImage[];
+}
+export interface Progress {
+  percent: number;
+  rate: number;
+  eta: number | null;
+  state: 'stopped' | 'checking' | 'queued' | 'downloading' | 'done' | 'error';
 }
 export interface Source {
   id: number;

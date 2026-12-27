@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS choices (
   size_bytes INTEGER,
   seeders INTEGER,
   origin TEXT,
+  genres_json TEXT NOT NULL DEFAULT '[]',       -- from the catalogue, if looked up by then
   nsfw INTEGER NOT NULL DEFAULT 0,
   score INTEGER                                -- what the app thought of it at the time
 );
@@ -87,20 +88,23 @@ export function titleKey(title: string, category: Category, infoHash: string): s
   const r = parseRelease(title, category);
   if (!r) return infoHash;
   if (r.kind === 'movie') return `movie:${key(r.name)}:${r.year}`;
-  // Without a season and episode the release can't be told apart from other episodes.
-  if (r.season === null) return infoHash;
-  return `tv:${key(r.name)}:${r.season}:${r.episode ?? 'all'}`;
+  // Without a season or episode the release can't be told apart from other episodes.
+  if (r.season === null && r.episode === null) return infoHash;
+  const episode = r.episode === null ? 'all' : r.episode_end ? `${r.episode}-${r.episode_end}` : r.episode;
+  // Fansubs often leave the season out when there is only one.
+  return `tv:${key(r.name)}:${r.season ?? 1}:${episode}`;
 }
 
 export const showKey = (r: Release) => `${r.kind}:${key(r.name)}`;
 
 const NSFW = `(SELECT MAX(s.nsfw) FROM sources s WHERE s.id = i.source_id OR s.id IN (SELECT source_id FROM item_extra_sources WHERE item_id = i.id))`;
-const itemRow = db.prepare(`SELECT i.*, ${NSFW} AS nsfw FROM items i WHERE i.id = ?`);
+const GENRES = `(SELECT t.genres_json FROM titles t WHERE t.key = i.title_key)`;
+const itemRow = db.prepare(`SELECT i.*, ${NSFW} AS nsfw, ${GENRES} AS genres_json FROM items i WHERE i.id = ?`);
 const lastSendAuto = db.prepare(`SELECT auto FROM choices WHERE info_hash = ? AND action = 'send' ORDER BY id DESC LIMIT 1`);
 const recentOpen = db.prepare(`SELECT 1 FROM choices WHERE info_hash = ? AND action = 'open' AND at > ?`);
 const insertChoice = db.prepare(`
-  INSERT INTO choices (at, action, auto, info_hash, title, title_key, category, tags_json, size_bytes, seeders, origin, nsfw, score)
-  VALUES (@at, @action, @auto, @info_hash, @title, @title_key, @category, @tags_json, @size_bytes, @seeders, @origin, @nsfw, @score)`);
+  INSERT INTO choices (at, action, auto, info_hash, title, title_key, category, tags_json, size_bytes, seeders, origin, genres_json, nsfw, score)
+  VALUES (@at, @action, @auto, @info_hash, @title, @title_key, @category, @tags_json, @size_bytes, @seeders, @origin, @genres_json, @nsfw, @score)`);
 
 function log(item: any, action: Action, auto: boolean, at = Date.now()) {
   insertChoice.run({
@@ -115,6 +119,7 @@ function log(item: any, action: Action, auto: boolean, at = Date.now()) {
     size_bytes: item.size_bytes,
     seeders: item.seeders,
     origin: item.origin,
+    genres_json: item.genres_json ?? '[]',
     nsfw: item.nsfw ? 1 : 0,
     score: item.score,
   });
@@ -144,7 +149,7 @@ export function recordChoice(itemId: number, what: 'send' | 'hide' | 'restore' |
 if (firstRun) {
   db.transaction(() => {
     // Hidden with a send date means it was sent first and tidied away later.
-    const rows = db.prepare(`SELECT i.*, ${NSFW} AS nsfw FROM items i WHERE i.state IN ('sent', 'hidden') ORDER BY COALESCE(i.sent_at, i.created_at)`).all() as any[];
+    const rows = db.prepare(`SELECT i.*, ${NSFW} AS nsfw, ${GENRES} AS genres_json FROM items i WHERE i.state IN ('sent', 'hidden') ORDER BY COALESCE(i.sent_at, i.created_at)`).all() as any[];
     for (const r of rows) log(r, r.sent_at ? 'send' : 'hide', false, r.sent_at ?? r.created_at);
   })();
 }
@@ -155,6 +160,7 @@ export interface Decision {
   title_key: string;
   category: Category;
   tags_json: string;
+  genres_json: string;
   origin: string | null;
   nsfw: number;
   liked: boolean;
@@ -190,13 +196,14 @@ export const PICK_DEFAULTS = {
   auto_max_gb_per_day: '30',
   auto_min_seeders: '5',
   auto_min_free_gb: '100',
+  auto_min_resolution: '1080',
 };
 export type PickSetting = keyof typeof PICK_DEFAULTS;
 export const pickSetting = (k: PickSetting) => getSetting(`picks_${k}`) || PICK_DEFAULTS[k];
 export const setPickSetting = (k: PickSetting, v: string) => setSetting(`picks_${k}`, v);
 
 /** "Other" is left out: it holds anything unrecognised, so a track record there means little. */
-export const AUTO_CATEGORIES = ['TV', 'Movies', 'Music'] as const;
+export const AUTO_CATEGORIES = ['TV', 'Anime', 'Movies', 'Music'] as const;
 export type AutoCategory = (typeof AUTO_CATEGORIES)[number];
 export function autoCategories(): AutoCategory[] {
   try {

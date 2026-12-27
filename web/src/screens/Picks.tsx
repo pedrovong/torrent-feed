@@ -17,6 +17,7 @@ interface PickSettings {
   auto_max_gb_per_day: number;
   auto_min_seeders: number;
   auto_min_free_gb: number;
+  auto_min_resolution: number;
 }
 interface Pick {
   id: number;
@@ -165,6 +166,16 @@ export function Picks() {
 
         <Section label="Limits">
           <div className="group">
+            <label className="list-row">
+              <span className="primary">Lowest quality</span>
+              <select className="field-input" value={s.auto_min_resolution} onChange={(e) => save.mutate({ auto_min_resolution: Number(e.target.value) })}>
+                {[480, 720, 1080, 2160].map((r) => (
+                  <option key={r} value={r}>
+                    {r}p
+                  </option>
+                ))}
+              </select>
+            </label>
             {LIMITS.map((l) => (
               <Field key={l.key} label={l.label} type="number" value={String(s[l.key])} onCommit={(v) => setNumber(l.key, v)} />
             ))}

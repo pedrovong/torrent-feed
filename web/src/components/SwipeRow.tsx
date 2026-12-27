@@ -1,17 +1,20 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import type { ListItem } from '../api';
-import { catColor, formatAge, formatSize, haptic } from '../lib';
+import { memo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import type { Progress } from '../api';
+import { badges, formatAge, formatSize, haptic, subtitle, tint, type Card } from '../lib';
+import { Poster } from './Art';
+import { ProgressRing, progressText } from './Downloads';
+import { Icon } from './Icon';
 
 const SEND_THRESHOLD = 90;
 const TAP_SLOP = 8;
-/** Same bar as PICK_SCORE on the server. */
-const PICK_SCORE = 75;
+const LEAVE_MS = 260;
 
-interface Props {
-  item: ListItem;
-  onOpen: () => void;
-  onSend: () => void;
-  onHide: () => void;
+export interface CardProps {
+  card: Card;
+  progress?: Progress;
+  onOpen: (card: Card) => void;
+  onSend: (card: Card) => void;
+  onHide: (card: Card) => void;
 }
 
 interface Gesture {
@@ -21,11 +24,13 @@ interface Gesture {
   crossed: boolean;
 }
 
-export function SwipeRow({ item, onOpen, onSend, onHide }: Props) {
+export const SwipeRow = memo(function SwipeRow({ card, progress, onOpen, onSend, onHide }: CardProps) {
   const [dx, setDx] = useState(0);
   const [settle, setSettle] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const g = useRef<Gesture | null>(null);
   const dxRef = useRef(0);
+  const item = card.lead;
   const sent = item.state === 'sent';
 
   const move = (v: number) => {
@@ -34,7 +39,7 @@ export function SwipeRow({ item, onOpen, onSend, onHide }: Props) {
   };
 
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (leaving || (e.pointerType === 'mouse' && e.button !== 0)) return;
     g.current = { x: e.clientX, y: e.clientY, dragging: false, crossed: false };
     setSettle(false);
   };
@@ -66,79 +71,109 @@ export function SwipeRow({ item, onOpen, onSend, onHide }: Props) {
     g.current = null;
     if (!s) return;
     if (!s.dragging) {
-      if (!cancelled) onOpen();
+      if (!cancelled) onOpen(card);
       return;
     }
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     const v = dxRef.current;
     setSettle(true);
+    if (!cancelled && v < -SEND_THRESHOLD) {
+      // Slide out and close the gap before the list drops the row.
+      setLeaving(true);
+      move(-window.innerWidth);
+      window.setTimeout(() => onHide(card), LEAVE_MS);
+      return;
+    }
     move(0);
-    if (cancelled) return;
-    if (v > SEND_THRESHOLD && !sent) onSend();
-    else if (v < -SEND_THRESHOLD) onHide();
+    if (!cancelled && v > SEND_THRESHOLD && !sent) onSend(card);
   };
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      onOpen();
+      onOpen(card);
     }
   };
 
-  const reveal = Math.min(1, Math.abs(dx) / SEND_THRESHOLD);
-  const meta = [item.category, ...item.tags.slice(0, 3)].join(' · ');
+  const pull = Math.min(1, Math.abs(dx) / SEND_THRESHOLD);
+  const armed = pull === 1;
+  const sub = subtitle(item);
 
   return (
-    <div className="row-wrap">
-      <div className="row-bg send" style={{ opacity: dx > 0 ? reveal : 0 }}>
-        Download
-      </div>
-      <div className="row-bg hide" style={{ opacity: dx < 0 ? reveal : 0 }}>
-        Hide
-      </div>
-      <div
-        className={`row-fg${settle ? ' settle' : ''}`}
-        role="button"
-        tabIndex={0}
-        style={{ transform: `translateX(${dx}px)` }}
-        onPointerDown={onDown}
-        onPointerMove={onMove}
-        onPointerUp={(e) => finish(e, false)}
-        onPointerCancel={(e) => finish(e, true)}
-        onKeyDown={onKey}
-        onTransitionEnd={() => setSettle(false)}
-      >
-        <div className="cat-bar" style={{ background: catColor(item.category) }} />
-        <div className="row-main">
-          <div className="row-title">{item.title}</div>
-          <div className="row-meta">
-            <span>{meta}</span>
-            <span>{formatSize(item.size_bytes)}</span>
-            <span>{formatAge(item.published_at)}</span>
+    <div className={`row-wrap${leaving ? ' leaving' : ''}`}>
+      <div className="row-clip">
+        {dx !== 0 && (
+          <div className={`row-bg ${dx > 0 ? 'send' : 'hide'}${armed ? ' armed' : ''}`}>
+            <span className="row-act" style={{ transform: `scale(${0.6 + pull * 0.4})`, opacity: pull }}>
+              <Icon name={dx > 0 ? 'download' : 'hide'} size={26} />
+              {dx > 0 ? 'Download' : 'Hide'}
+            </span>
           </div>
-          {item.score !== null && item.score >= PICK_SCORE && !sent && <div className="row-reason">✦ {item.score_reason ?? 'Matches your taste'}</div>}
-        </div>
-        <div className="row-stats">
-          <div className="seed">▲ {item.seeders}</div>
-          <div className="leech">▼ {item.leechers}</div>
-          {sent && <div className="sent-flag">Sent ✓</div>}
+        )}
+        <div
+          className={`row-fg${settle ? ' settle' : ''}`}
+          role="button"
+          tabIndex={0}
+          style={{ ...tint(item), transform: dx ? `translateX(${dx}px)` : undefined }}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={(e) => finish(e, false)}
+          onPointerCancel={(e) => finish(e, true)}
+          onKeyDown={onKey}
+          onTransitionEnd={() => setSettle(false)}
+        >
+          <Poster item={item} />
+          <div className="row-main">
+            <div className="row-title">{item.name}</div>
+            <div className="row-sub">
+              {sub && <strong>{sub}</strong>}
+              <span>{formatAge(item.published_at)}</span>
+              {item.rating !== null && <span className="rating">★ {item.rating.toFixed(1)}</span>}
+              {card.versions.length > 1 && <span>{card.versions.length} versions</span>}
+            </div>
+            {item.score_reason && <div className="row-reason">{item.score_reason}</div>}
+            {sent ? (
+              <div className="row-meta">
+                <span className="seed">{progressText(progress)}</span>
+              </div>
+            ) : (
+              <div className="row-meta">
+                {badges(item).map((t) => (
+                  <span className="badge" key={t}>
+                    {t}
+                  </span>
+                ))}
+                <span>{formatSize(item.size_bytes)}</span>
+              </div>
+            )}
+          </div>
+          <div className="row-stats">{sent ? <ProgressRing progress={progress} /> : <Seeders n={item.seeders} />}</div>
         </div>
       </div>
     </div>
+  );
+});
+
+/** Seeder count with a colour for how healthy the swarm is. */
+export function Seeders({ n }: { n: number }) {
+  return (
+    <span className={`seeders ${n >= 20 ? 'good' : n > 0 ? 'weak' : 'none'}`} title={`${n} seeders`}>
+      <Icon name="up" size={13} />
+      {n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n}
+      <span className="sr"> seeders</span>
+    </span>
   );
 }
 
 export function SkeletonRows({ count = 8 }: { count?: number }) {
   return (
-    <div className="feed-card skeleton" aria-hidden>
+    <div className="skeleton cards" aria-hidden>
       {Array.from({ length: count }, (_, i) => (
-        <div className="row-wrap" key={i}>
-          <div className="row-fg" style={{ cursor: 'default' }}>
-            <div className="cat-bar" style={{ background: 'var(--chip)' }} />
-            <div className="row-main">
-              <div className="sk-line" style={{ width: `${70 + ((i * 13) % 25)}%` }} />
-              <div className="sk-line" style={{ width: '45%', marginTop: 8, height: 10 }} />
-            </div>
+        <div className="row-fg" key={i} style={{ cursor: 'default' }}>
+          <div className="poster" />
+          <div className="row-main">
+            <div className="sk-line" style={{ width: `${50 + ((i * 13) % 35)}%`, height: 16 }} />
+            <div className="sk-line" style={{ width: '35%', marginTop: 10 }} />
           </div>
         </div>
       ))}

@@ -4,13 +4,15 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BUILD_SHA, IMAGES_DIR, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, VERSION } from './config.js';
 import { db, getSetting, setSetting, SETTING_DEFAULTS } from './db.js';
+import { artFile, GROUP_KEY, itemTitle, TITLE_COLUMNS } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { htmlToParagraphs } from './detailParser.js';
 import { nextPollAt, pollAll, pollSource, prune, dueAt } from './ingest.js';
 import { registerPickRoutes } from './picks/routes.js';
 import { recordChoice } from './picks/store.js';
+import { PICK_SCORE } from './picks/taste.js';
 import { restoreItem, sendItem } from './send.js';
-import { testClient, TransmissionError } from './transmission.js';
+import { testClient, torrentProgress, TransmissionError } from './transmission.js';
 import { detectType, fetchSource, type SourceRow } from './sources/index.js';
 
 export class ApiError extends Error {
@@ -23,11 +25,28 @@ export class ApiError extends Error {
 const NSFW_COLUMN = `(s.nsfw OR EXISTS (SELECT 1 FROM item_extra_sources x JOIN sources xs ON xs.id = x.source_id WHERE x.item_id = i.id AND xs.nsfw)) AS nsfw`;
 // Must match the feed screen's since_days, or the "N new" pill counts items the feed doesn't show.
 const FEED_DAYS = 7;
-const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.seeders, i.leechers, i.published_at, i.state, i.score, i.score_reason, s.name AS source_name, ${NSFW_COLUMN}`;
+const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.seeders, i.leechers, i.published_at, i.state, i.score, i.score_reason, s.name AS source_name, ${NSFW_COLUMN}, ${TITLE_COLUMNS}`;
+// Every item query joins its show or film, if it was recognised as one.
+const ITEM_FROM = 'FROM items i JOIN sources s ON s.id = i.source_id LEFT JOIN titles t ON t.key = i.title_key';
 
 function listRow(r: any) {
-  const { tags_json, ...rest } = r;
-  return { ...rest, nsfw: !!r.nsfw, tags: JSON.parse(tags_json) as string[] };
+  return {
+    id: r.id,
+    title: r.title,
+    category: r.category,
+    tags: JSON.parse(r.tags_json) as string[],
+    size_bytes: r.size_bytes,
+    seeders: r.seeders,
+    leechers: r.leechers,
+    published_at: r.published_at,
+    state: r.state,
+    source_name: r.source_name,
+    nsfw: !!r.nsfw,
+    score: r.score,
+    // Only worth showing for something still to be decided on.
+    score_reason: r.state === 'new' && r.score >= PICK_SCORE ? (r.score_reason ?? 'Matches your taste') : null,
+    ...itemTitle(r),
+  };
 }
 
 function ftsQuery(q: string): string | null {
@@ -67,7 +86,7 @@ const sourceBody = z.object({
   name: z.string().min(1).max(100),
   url: z.string().url().refine((u) => /^https?:/.test(u), 'Must be http(s)'),
   type: z.enum(['rss', 'knaben']).optional(),
-  category_default: z.enum(['TV', 'Movies', 'Music', 'Linux', 'Other']).nullable().optional(),
+  category_default: z.enum(['TV', 'Anime', 'Movies', 'Music', 'Linux', 'Other']).nullable().optional(),
   enabled: z.boolean().optional(),
   interval_min: z.number().int().min(1).max(1440).optional(),
   headers_json: z.string().nullable().optional(),
@@ -145,7 +164,7 @@ export function registerRoutes(app: FastifyInstance) {
       params.push(fts);
     }
 
-    const base = `FROM items i JOIN sources s ON s.id = i.source_id ${join} WHERE ${where.join(' AND ')}`;
+    const base = `${ITEM_FROM} ${join} WHERE ${where.join(' AND ')}`;
     const total = (db.prepare(`SELECT COUNT(*) AS n ${base}`).get(...params) as { n: number }).n;
 
     const sort = { ...SORTS[q.sort as SortKey] } as { col: string; dir: 'ASC' | 'DESC'; field: string };
@@ -160,7 +179,7 @@ export function registerRoutes(app: FastifyInstance) {
     }
     const rows = db
       .prepare(
-        `SELECT ${LIST_COLUMNS} FROM items i JOIN sources s ON s.id = i.source_id ${join} WHERE ${pageWhere.join(' AND ')} ORDER BY ${sort.col} ${sort.dir}, i.id ${sort.dir} LIMIT ?`,
+        `SELECT ${LIST_COLUMNS} ${ITEM_FROM} ${join} WHERE ${pageWhere.join(' AND ')} ORDER BY ${sort.col} ${sort.dir}, i.id ${sort.dir} LIMIT ?`,
       )
       .all(...pageParams, q.limit + 1) as any[];
 
@@ -172,7 +191,7 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.get('/items/:id', async (req) => {
     const id = idParam((req.params as any).id);
-    const row = db.prepare(`SELECT i.*, s.name AS source_name, ${NSFW_COLUMN} FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`).get(id) as any;
+    const row = db.prepare(`SELECT i.*, s.name AS source_name, ${NSFW_COLUMN}, ${TITLE_COLUMNS}, t.cast_json ${ITEM_FROM} WHERE i.id = ?`).get(id) as any;
     if (!row) throw new ApiError(404, 'not_found', 'Item not found');
 
     // 'ok' with an error means we made do without the uploader's page; it may be there by now.
@@ -190,20 +209,14 @@ export function registerRoutes(app: FastifyInstance) {
       .all(id)
       .map((im: any) => ({ id: im.id, source_url: im.source_url, width: im.width, height: im.height, status: im.status, url: `/api/images/${im.id}` }));
 
+    const releases = row.group_key
+      ? (db.prepare(`SELECT ${LIST_COLUMNS} ${ITEM_FROM} WHERE ${GROUP_KEY} = ? AND (i.state != 'hidden' OR i.id = ?) ORDER BY i.resolution DESC, i.seeders DESC LIMIT 60`).all(row.group_key, id) as any[]).map(listRow)
+      : [];
+
     return {
-      id: row.id,
-      title: row.title,
-      category: row.category,
-      tags: JSON.parse(row.tags_json) as string[],
-      size_bytes: row.size_bytes,
-      seeders: row.seeders,
-      leechers: row.leechers,
-      published_at: row.published_at,
-      state: row.state,
-      score: row.score,
-      score_reason: row.score_reason,
-      source_name: row.source_name,
-      nsfw: !!row.nsfw,
+      ...listRow(row),
+      cast: JSON.parse(row.cast_json ?? '[]') as string[],
+      releases,
       origin: row.origin,
       info_hash: row.info_hash.startsWith('x-') ? null : row.info_hash,
       magnet: row.magnet,
@@ -239,10 +252,23 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.post('/items/:id/hide', async (req) => {
     const id = idParam((req.params as any).id);
-    recordChoice(id, 'hide');
-    const r = db.prepare(`UPDATE items SET state = 'hidden' WHERE id = ?`).run(id);
-    if (!r.changes) throw new ApiError(404, 'not_found', 'Item not found');
-    return { ok: true, state: 'hidden' };
+    const { group } = z.object({ group: z.boolean().optional() }).parse(req.body ?? {});
+    const row = db.prepare(`SELECT ${GROUP_KEY} AS group_key ${ITEM_FROM} WHERE i.id = ?`).get(id) as { group_key: string | null } | undefined;
+    if (!row) throw new ApiError(404, 'not_found', 'Item not found');
+    // With group, the other versions of the same episode or film go too, except ones already sent.
+    const others = group && row.group_key ? row.group_key : null;
+    const ids = db.transaction(() => {
+      const found = db
+        .prepare(`SELECT i.id ${ITEM_FROM} WHERE i.id = @id OR (@others IS NOT NULL AND i.state = 'new' AND ${GROUP_KEY} = @others)`)
+        .all({ id, others }) as Array<{ id: number }>;
+      const set = db.prepare(`UPDATE items SET state = 'hidden' WHERE id = ?`);
+      for (const f of found) {
+        recordChoice(f.id, 'hide');
+        set.run(f.id);
+      }
+      return found.map((f) => f.id);
+    })();
+    return { ok: true, state: 'hidden', ids };
   });
 
   app.post('/items/:id/restore', async (req) => {
@@ -266,6 +292,28 @@ export function registerRoutes(app: FastifyInstance) {
     const file = path.join(IMAGES_DIR, path.basename(img.local_path));
     if (!fs.existsSync(file)) throw new ApiError(404, 'not_found', 'Image not found');
     return reply.header('cache-control', 'private, max-age=31536000, immutable').type('image/webp').send(fs.createReadStream(file));
+  });
+
+  app.get('/art/:id/:kind', async (req, reply) => {
+    const { kind } = req.params as any;
+    if (kind !== 'poster' && kind !== 'backdrop') throw new ApiError(404, 'not_found', 'Image not found');
+    const file = artFile(idParam((req.params as any).id), kind);
+    if (!fs.existsSync(file)) throw new ApiError(404, 'not_found', 'Image not found');
+    return reply.header('cache-control', 'private, max-age=2592000').type('image/webp').send(fs.createReadStream(file));
+  });
+
+  // Live progress of sent items, keyed by item id.
+  app.get('/downloads', async () => {
+    const sent = db
+      .prepare(`SELECT id, client_torrent_id AS hash FROM items WHERE state = 'sent' AND client_torrent_id IS NOT NULL ORDER BY sent_at DESC LIMIT 100`)
+      .all() as Array<{ id: number; hash: string }>;
+    if (!sent.length || !getSetting('transmission_url')) return { items: {} };
+    try {
+      const byHash = await torrentProgress(sent.map((s) => s.hash));
+      return { items: Object.fromEntries(sent.flatMap((s) => (byHash[s.hash.toLowerCase()] ? [[s.id, byHash[s.hash.toLowerCase()]]] : []))) };
+    } catch (e) {
+      return { items: {}, error: (e as Error).message };
+    }
   });
 
   // ---- sources --------------------------------------------------------------

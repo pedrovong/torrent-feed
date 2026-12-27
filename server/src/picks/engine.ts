@@ -59,17 +59,20 @@ export async function syncLibrary(): Promise<void> {
 
 // ---- scoring -----------------------------------------------------------------
 
-type Row = Scorable & { id: number; tags_json: string; score: number | null; score_reason: string | null };
+type Row = Scorable & { id: number; tags_json: string; genres_json: string | null; score: number | null; score_reason: string | null };
 interface Ref {
   text: string;
   name: string;
   label: string | null;
 }
 
-const itemText = (title: string, category: Category) => cleanName(title, category).slice(0, 300);
-const toScorable = <T extends { title: string; category: Category; info_hash: string; tags_json: string }>(r: T) => ({
+const itemName = (it: { title: string; category: Category }) => cleanName(it.title, it.category).slice(0, 300);
+/** Same shape as Jellyfin's `about`: the name, then genres when known. */
+const itemText = (it: { title: string; category: Category; genres?: string[] }) => [itemName(it), it.genres?.join(', ')].filter(Boolean).join('. ');
+const toScorable = <T extends { title: string; category: Category; info_hash: string; tags_json: string; genres_json: string | null }>(r: T) => ({
   ...r,
   tags: JSON.parse(r.tags_json) as string[],
+  genres: JSON.parse(r.genres_json ?? '[]') as string[],
   title_key: titleKey(r.title, r.category, r.info_hash),
 });
 const yieldNow = () => new Promise<void>((r) => setImmediate(r));
@@ -80,7 +83,7 @@ function loadTaste(stamp: string) {
   const judged: Judged[] = decisions().map((d) => ({ ...toScorable(d), nsfw: !!d.nsfw }));
   const library = db.prepare('SELECT * FROM library').all() as LibraryEntry[];
   const passed = db
-    .prepare(`SELECT info_hash, title, category, tags_json, origin FROM items WHERE state = 'new' ORDER BY id DESC LIMIT 1000`)
+    .prepare(`SELECT i.info_hash, i.title, i.category, i.tags_json, i.origin, t.genres_json FROM items i LEFT JOIN titles t ON t.key = i.title_key WHERE i.state = 'new' ORDER BY i.id DESC LIMIT 1000`)
     .all() as Array<Omit<Row, 'tags' | 'title_key'>>;
 
   // A torrent that was sent from here is better described by the choice than by its file name.
@@ -89,17 +92,18 @@ function loadTaste(stamp: string) {
     const byText = new Map<string, Ref>();
     for (const e of [...library].sort((a, b) => Math.abs(b.signal) - Math.abs(a.signal))) {
       if (byText.size >= MAX_REFS || !(liked ? e.signal > 0.2 : e.signal < 0) || known.has(e.ext_id)) continue;
-      const name = e.kind === 'torrent' ? itemText(e.name, 'Other') : e.name;
+      const name = e.kind === 'torrent' ? itemName({ title: e.name, category: 'Other' }) : e.name;
       byText.set(e.about ?? name, { text: e.about ?? name, name: key(name), label: e.kind === 'torrent' ? null : e.name });
     }
     let own = 0;
     for (const j of judged) {
       if (own >= MAX_REFS) break;
       if (j.liked !== liked) continue;
-      const text = itemText(j.title, j.category);
+      const text = itemText(j);
+      const name = itemName(j);
       if (byText.has(text)) continue;
       // Don't quote an NSFW title on somebody else's row.
-      byText.set(text, { text, name: key(text), label: j.nsfw ? null : text.slice(0, 60) });
+      byText.set(text, { text, name: key(name), label: j.nsfw ? null : name.slice(0, 60) });
       own++;
     }
     return [...byText.values()];
@@ -128,18 +132,20 @@ const saveScore = db.prepare('UPDATE items SET score = ?, score_reason = ? WHERE
 
 /** Scores new items, or everything recent when choices, the library or the vectors changed. */
 async function scoreAll(): Promise<void> {
-  const version = () => `${(db.prepare(`SELECT MAX(id) AS n FROM choices WHERE action != 'open'`).get() as { n: number | null }).n}|${libraryVersion}|${pickSetting('ollama_url')}|${pickSetting('ollama_model')}`;
+  const version = () => `${(db.prepare(`SELECT MAX(id) AS n FROM choices WHERE action != 'open'`).get() as { n: number | null }).n}|${libraryVersion}|${(db.prepare(`SELECT COUNT(*) AS n FROM titles WHERE genres_json != '[]'`).get() as { n: number }).n}|${pickSetting('ollama_url')}|${pickSetting('ollama_model')}`;
   const stamp = version();
   const since = Date.now() - SCORE_DAYS * DAY;
   const all = (
     db
-      .prepare(`SELECT id, info_hash, title, category, tags_json, origin, seeders, score, score_reason FROM items WHERE state = 'new' AND published_at > ? ORDER BY id DESC LIMIT ?`)
+      .prepare(`SELECT i.id, i.info_hash, i.title, i.category, i.tags_json, i.origin, i.seeders, i.score, i.score_reason, t.genres_json
+                FROM items i LEFT JOIN titles t ON t.key = i.title_key WHERE i.state = 'new' AND i.published_at > ? ORDER BY i.id DESC LIMIT ?`)
       .all(since, MAX_ITEMS) as Array<Omit<Row, 'tags' | 'title_key'>>
   ).map(toScorable) as Row[];
 
   let taste = state?.stamp === stamp ? state : loadTaste(stamp);
   let full = taste.sd === 0;
-  const textOf = new Map(all.map((it) => [it.id, itemText(it.title, it.category)]));
+  const textOf = new Map(all.map((it) => [it.id, itemText(it)]));
+  const nameOf = new Map(all.map((it) => [textOf.get(it.id)!, key(itemName(it))]));
 
   let vecs = new Map<string, Float32Array>();
   // Fewer liked titles than this and "similar" is mostly chance.
@@ -158,8 +164,8 @@ async function scoreAll(): Promise<void> {
     let hit = raw.get(text);
     const vec = vecs.get(text);
     if (!hit && vec) {
-      const up = closest(vec, key(text), liked);
-      const down = disliked.length >= 5 ? closest(vec, key(text), disliked).sim : 0;
+      const up = closest(vec, nameOf.get(text)!, liked);
+      const down = disliked.length >= 5 ? closest(vec, nameOf.get(text)!, disliked).sim : 0;
       raw.set(text, (hit = { v: up.sim - 0.5 * down, top: up.top }));
     }
     return hit;
@@ -283,15 +289,16 @@ async function choosePicks(): Promise<void> {
   const rows = (
     db
       .prepare(
-        `SELECT i.id, i.info_hash, i.title, i.category, i.tags_json, i.origin, i.seeders, i.size_bytes, i.score, i.score_reason
+        `SELECT i.id, i.info_hash, i.title, i.category, i.tags_json, i.origin, i.seeders, i.size_bytes, i.score, i.score_reason, NULL AS genres_json
          FROM items i
          WHERE i.state = 'new' AND i.score >= ? AND i.created_at > ? AND i.seeders >= ? AND i.size_bytes > 0
+           AND (i.category = 'Music' OR i.resolution >= ?)
            AND i.category IN (${AUTO_CATEGORIES.map(() => '?').join(',')})
            AND i.info_hash NOT IN (SELECT info_hash FROM picks)
            AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.nsfw AND (s.id = i.source_id OR s.id IN (SELECT source_id FROM item_extra_sources WHERE item_id = i.id)))
          ORDER BY i.score DESC, i.seeders DESC`,
       )
-      .all(AUTO_SCORE, now - 2 * DAY, Number(pickSetting('auto_min_seeders')), ...AUTO_CATEGORIES) as any[]
+      .all(AUTO_SCORE, now - 2 * DAY, Number(pickSetting('auto_min_seeders')), Number(pickSetting('auto_min_resolution')), ...AUTO_CATEGORIES) as any[]
   ).map(toScorable);
   if (!rows.length) return;
 
@@ -305,7 +312,7 @@ async function choosePicks(): Promise<void> {
     if (today.n >= maxCount) return;
     if (today.bytes + it.size_bytes > maxBytes) continue;
     // Only things it can name exactly: one episode or one film. Season packs are left to the user.
-    if (it.category !== 'Music' && (it.title_key === it.info_hash || it.title_key.endsWith(':all'))) continue;
+    if (it.category !== 'Music' && (it.title_key === it.info_hash || /:(all|\d+-\d+)$/.test(it.title_key))) continue;
     if (samePick.get(it.title_key)) continue;
 
     let auto = 0;

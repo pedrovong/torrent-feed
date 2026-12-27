@@ -7,6 +7,7 @@ import { Settings } from './screens/Settings';
 import { Sources } from './screens/Sources';
 import { SignIn } from './screens/SignIn';
 import { useAuth } from './auth';
+import { TopNav } from './components/Menu';
 import { useRoute } from './nav';
 
 export function App() {
@@ -23,6 +24,7 @@ export function App() {
 
   return (
     <>
+      <TopNav current={screen} />
       {screen === 'feed' && <Feed />}
       {screen === 'search' && <Search />}
       {screen === 'sources' && <Sources />}

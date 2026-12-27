@@ -128,6 +128,37 @@ if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.n
 if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'client_owned')) {
   db.exec('ALTER TABLE items ADD COLUMN client_owned INTEGER NOT NULL DEFAULT 0');
 }
+// One row per show or film, shared by all its releases. Filled in the background by catalogue.ts.
+db.exec(`
+CREATE TABLE IF NOT EXISTS titles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL UNIQUE,                    -- as parsed from release names, e.g. "tv|blue box|"
+  kind TEXT NOT NULL,                          -- tv | movie
+  query TEXT NOT NULL,                         -- the name to look up
+  query_year INTEGER,
+  alternates_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'none',         -- none | ok | missing | failed
+  fetched_at INTEGER,
+  ref TEXT,                                    -- catalogue id; two spellings of one show share it
+  name TEXT,
+  year INTEGER,
+  source TEXT,                                 -- TVmaze | Wikipedia
+  rating REAL,
+  genres_json TEXT NOT NULL DEFAULT '[]',
+  cast_json TEXT NOT NULL DEFAULT '[]',
+  poster INTEGER NOT NULL DEFAULT 0,           -- 1 when images/title-<id>-poster.webp exists
+  backdrop INTEGER NOT NULL DEFAULT 0,
+  color TEXT                                   -- "h s" of the artwork's main colour
+);
+CREATE INDEX IF NOT EXISTS idx_titles_ref ON titles(ref);
+`);
+if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'title_key')) {
+  db.exec(`ALTER TABLE items ADD COLUMN title_key TEXT;
+           ALTER TABLE items ADD COLUMN season INTEGER;
+           ALTER TABLE items ADD COLUMN episode TEXT;
+           ALTER TABLE items ADD COLUMN parsed_v INTEGER NOT NULL DEFAULT 0;`);
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_items_title ON items(title_key)');
 
 // A crash mid-fetch must not leave details stuck as pending forever.
 db.prepare(`UPDATE items SET details_status = 'none' WHERE details_status = 'pending'`).run();

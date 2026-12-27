@@ -63,10 +63,10 @@ let n = 0;
 /** Adds a feed item; returns its id. */
 function add(title: string, over: Record<string, unknown> = {}): number {
   const hash = (++n).toString(16).padStart(40, '0');
-  const row = { info_hash: hash, title, category: 'TV', tags_json: '["1080p"]', size_bytes: 1024 ** 3, seeders: 50, origin: 'Nyaa', magnet: `magnet:?xt=urn:btih:${hash}`, at: Date.now(), source_id: 1, ...over };
+  const row = { info_hash: hash, title, category: 'TV', tags_json: '["1080p"]', resolution: 1080, size_bytes: 1024 ** 3, seeders: 50, origin: 'Nyaa', magnet: `magnet:?xt=urn:btih:${hash}`, at: Date.now(), source_id: 1, ...over };
   return Number(
-    db.prepare(`INSERT INTO items (source_id, info_hash, title, category, tags_json, size_bytes, seeders, origin, magnet, published_at, created_at)
-                VALUES (@source_id, @info_hash, @title, @category, @tags_json, @size_bytes, @seeders, @origin, @magnet, @at, @at)`).run(row).lastInsertRowid,
+    db.prepare(`INSERT INTO items (source_id, info_hash, title, category, tags_json, resolution, size_bytes, seeders, origin, magnet, published_at, created_at)
+                VALUES (@source_id, @info_hash, @title, @category, @tags_json, @resolution, @size_bytes, @seeders, @origin, @magnet, @at, @at)`).run(row).lastInsertRowid,
   );
 }
 const item = (id: number) => db.prepare('SELECT * FROM items WHERE id = ?').get(id) as any;
@@ -78,6 +78,7 @@ const overview = async () => (await app.inject('/picks')).json();
 
 beforeAll(async () => {
   vi.stubEnv('DATA_DIR', dir);
+  vi.stubEnv('CATALOGUE', '0');
   vi.stubGlobal('fetch', fakeFetch);
   ({ db } = await import('./db.js'));
   // Choices made before this feature existed.
@@ -184,6 +185,15 @@ describe('scoring', () => {
     expect(taste.scoreItem(thing('Entirely Different Words S01E01'), p).reason).toBeNull();
   });
 
+  it('counts versions hidden together once, and not at all when one of them was sent', () => {
+    const versions = [720, 1080, 2160].map((r) => judged(`Same Show S01E01 ${r}p`, false));
+    const feed = Array.from({ length: 50 }, (_, i) => thing(`Filler${i} S01E01`));
+    expect(taste.buildProfile(versions, [], feed).totals.hidden).toBeCloseTo(1);
+    const tidied = taste.buildProfile([judged('Same Show S01E01 480p', true), ...versions], [], feed);
+    expect(tidied.totals).toMatchObject({ liked: 1, hidden: 0 });
+    expect(taste.scoreItem(thing('Same Show S01E02'), tidied).reason).toBe("You've downloaded this show before");
+  });
+
   it('reads liking and abandonment out of Jellyfin', () => {
     const now = Date.parse('2026-12-27');
     const ep = (SeriesId: string, IndexNumber: number, UserData = {}, over = {}) => ({ Id: `${SeriesId}${IndexNumber}`, Type: 'Episode', SeriesId, SeriesName: SeriesId, ParentIndexNumber: 1, IndexNumber, UserData, ...over });
@@ -278,6 +288,18 @@ describe('engine', () => {
     expect((await overview()).picks[0]).toMatchObject({ outcome: 'right' });
   });
 
+  it('records every version when a whole group is hidden', async () => {
+    const { assignTitle } = await import('./catalogue.js');
+    const ids = ['Group Show S01E01 1080p', 'Group.Show.S01E01.720p'].map((t) => {
+      const id = add(t);
+      assignTitle(id, t, 'TV');
+      return id;
+    });
+    const res = await app.inject({ method: 'POST', url: `/items/${ids[0]}/hide`, payload: { group: true } });
+    expect(res.json().ids.sort()).toEqual(ids);
+    expect(actions()).toEqual(['hide', 'hide']);
+  });
+
   it('counts being passed over as a miss, but not days away from the app', async () => {
     const id = await follow();
     await engine.runPicks();
@@ -295,6 +317,7 @@ describe('engine', () => {
     const adult = add('Good Show S01E08 1080p', { source_id: 2 });
     const pack = add('Good Show S02 1080p');
     const dead = add('Good Show S01E09 1080p', { seeders: 1 });
+    const blurry = add('Good Show S01E13 480p', { resolution: 480 });
     const huge = add('Good Show S01E10 1080p', { size_bytes: 900 * 1024 ** 3 });
     world.freeGb = 50;
     await engine.runPicks();
@@ -306,7 +329,7 @@ describe('engine', () => {
     await engine.runPicks();
     vi.restoreAllMocks();
     expect(world.added).toEqual([item(id).info_hash]);
-    expect([adult, pack, dead, huge].map((i) => item(i).state)).toEqual(['new', 'new', 'new', 'new']);
+    expect([adult, pack, dead, blurry, huge].map((i) => item(i).state)).toEqual(Array(5).fill('new'));
     expect((await overview()).picks[0]).toMatchObject({ item_id: id, auto: true, can_undo: true, outcome: 'waiting' });
     // Its own download is not counted as the user's taste.
     expect(store.decisions().some((d) => d.info_hash === item(id).info_hash)).toBe(false);

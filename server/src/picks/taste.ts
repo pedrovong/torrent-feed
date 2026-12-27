@@ -50,7 +50,6 @@ export const PICK_SCORE = 75;
 export const AUTO_SCORE = 85;
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 // ---- features ----------------------------------------------------------------
 
@@ -124,14 +123,22 @@ export function buildProfile(judged: Judged[], library: LibraryEntry[], passedOv
     if (!p.have.has(k)) p.have.set(k, new Set());
     p.have.get(k)!.add(by);
   };
-  const count = (m: Map<string, number>, it: Scorable) => habits(it).forEach((f) => m.set(f, (m.get(f) ?? 0) + 1));
+  const count = (m: Map<string, number>, it: Scorable, weight = 1) => habits(it).forEach((f) => m.set(f, (m.get(f) ?? 0) + weight));
+
+  // Hiding the other versions of something that was sent is tidying up, not a dislike.
+  const sentKeys = new Set(judged.filter((j) => j.liked).map((j) => j.title_key));
+  judged = judged.filter((j) => j.liked || !sentKeys.has(j.title_key));
+  // Six versions hidden with one swipe are one opinion.
+  const versions = new Map<string, number>();
+  for (const j of judged) versions.set(j.title_key, (versions.get(j.title_key) ?? 0) + 1);
 
   for (const j of judged) {
     const r = parseRelease(j.title, j.category);
     if (r) show(showKey(r))[j.liked ? 'sent' : 'hidden'].add(j.title_key);
     if (j.liked) have(j.title_key, j.info_hash);
-    count(j.liked ? p.liked : p.hidden, j);
-    p.totals[j.liked ? 'liked' : 'hidden']++;
+    const weight = 1 / versions.get(j.title_key)!;
+    count(j.liked ? p.liked : p.hidden, j, weight);
+    p.totals[j.liked ? 'liked' : 'hidden'] += weight;
   }
   for (const it of passedOver) {
     count(p.background, it);
@@ -146,7 +153,7 @@ export function buildProfile(judged: Judged[], library: LibraryEntry[], passedOv
       // Release names and libraries can disagree on the year by one.
       for (const y of e.year ? [e.year - 1, e.year, e.year + 1] : []) have(`movie:${name}:${y}`, LIBRARY);
     } else if (e.kind === 'torrent') {
-      for (const c of ['TV', 'Movies'] as const) {
+      for (const c of ['Anime', 'Movies'] as const) {
         const r = parseRelease(e.name, c);
         if (!r || (c === 'Movies' && r.kind === 'tv')) continue;
         const k = titleKey(e.name, c, e.ext_id);
@@ -189,7 +196,7 @@ export function scoreItem(it: Scorable, p: Profile, similar: Similar | null = nu
   const r = parseRelease(it.title, it.category);
 
   // An episode is covered by its whole season, but not the other way round.
-  const season = r?.kind === 'tv' && r.season !== null ? `tv:${key(r.name)}:${r.season}` : null;
+  const season = r?.kind === 'tv' && (r.season !== null || r.episode !== null) ? `tv:${key(r.name)}:${r.season ?? 1}` : null;
   const holders = new Set([...(p.have.get(it.title_key) ?? []), ...((season && p.have.get(`${season}:all`)) || [])]);
   const inLibrary = holders.has(LIBRARY) || (!!season && r!.episode === null && p.seasons.has(season));
   const sentOther = [...holders].some((h) => h !== LIBRARY && h !== it.info_hash);
@@ -200,7 +207,7 @@ export function scoreItem(it: Scorable, p: Profile, similar: Similar | null = nu
     if (s) {
       const sent = s.sent.size;
       const hidden = s.hidden.size;
-      if (sent) parts.push({ v: 1.2 * Math.log(1 + 2 * sent), why: r.kind === 'tv' ? `You've downloaded ${plural(sent, 'episode')} of this show` : null });
+      if (sent) parts.push({ v: 1.2 * Math.log(1 + 2 * sent), why: r.kind === 'tv' ? sent === 1 ? "You've downloaded this show before" : `You've downloaded ${sent} episodes of this show` : null });
       if (hidden) parts.push({ v: -1.2 * Math.log(1 + 2 * hidden), why: 'You hid this before' });
       if (s.signal) parts.push({ v: 2.4 * s.signal, why: s.why });
     }
@@ -215,7 +222,7 @@ export function scoreItem(it: Scorable, p: Profile, similar: Similar | null = nu
     const g = (groups[kind] ??= { v: 0, best: 0, why: null });
     g.v += v;
     // One send isn't "often".
-    if (v > g.best && (p.liked.get(f) ?? 0) >= 2) {
+    if (v > g.best && (p.liked.get(f) ?? 0) >= 1.99) {
       g.best = v;
       g.why = { cat: `You often send ${name}`, site: `You often send ${it.category} from ${name}`, tag: `You often pick ${name}`, genre: `You like ${name}`, word: `You often send “${name}”` }[kind] ?? null;
     }

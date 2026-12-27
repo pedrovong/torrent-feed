@@ -1,4 +1,5 @@
 import { db, getSetting } from './db.js';
+import { assignTitle, pruneTitles, startCatalogue } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { safeRegex } from './normalize.js';
 import { fetchSource, type SourceRow } from './sources/index.js';
@@ -17,6 +18,9 @@ const seenPruned = db.prepare('UPDATE pruned_items SET seen_at = ? WHERE info_ha
 const insertExtraSource = db.prepare('INSERT OR IGNORE INTO item_extra_sources (item_id, source_id) VALUES (?, ?)');
 const updateItem = db.prepare(`
   UPDATE items SET seeders = @seeders, leechers = @leechers,
+         -- Items stored before anime had its own category were filed under Other.
+         category = CASE WHEN category = 'Other' AND @category = 'Anime' THEN 'Anime' ELSE category END,
+         parsed_v = CASE WHEN category = 'Other' AND @category = 'Anime' THEN 0 ELSE parsed_v END,
          size_bytes = COALESCE(size_bytes, @size_bytes),
          magnet = COALESCE(magnet, @magnet),
          torrent_url = COALESCE(torrent_url, @torrent_url)
@@ -53,7 +57,9 @@ export async function pollSource(id: number): Promise<PollResult> {
           updateItem.run({ ...row, id: existing.id });
           if (existing.source_id !== src.id) insertExtraSource.run(existing.id, src.id);
         } else if (!seenPruned.run(now, it.info_hash).changes) {
-          newIds.push(Number(insertItem.run(row).lastInsertRowid));
+          const newId = Number(insertItem.run(row).lastInsertRowid);
+          assignTitle(newId, it.title, it.category);
+          newIds.push(newId);
         }
       }
       const count = (db.prepare('SELECT COUNT(*) AS n FROM items WHERE source_id = ?').get(src.id) as { n: number }).n;
@@ -62,6 +68,7 @@ export async function pollSource(id: number): Promise<PollResult> {
       ).run(now, now, count, src.id);
     })();
 
+    startCatalogue();
     if (getSetting('prefetch_details') === '1') newIds.slice(0, 30).forEach((i) => enqueueDetails(i));
     return { ok: true, added: newIds.length, seen };
   } catch (e) {
@@ -95,6 +102,7 @@ export function startScheduler(): () => void {
     const now = Date.now();
     for (const r of rows) if (now >= dueAt(r)) void pollSource(r.id);
   };
+  startCatalogue();
   const autoPrune = () => {
     if (getSetting('auto_prune') === '1') prune(Number(getSetting('prune_days')));
   };
@@ -118,5 +126,6 @@ export function prune(olderThanDays: number): number {
     return { imgs, deleted };
   })();
   removeImageFiles(imgs);
+  pruneTitles();
   return deleted;
 }
