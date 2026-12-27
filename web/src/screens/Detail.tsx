@@ -26,6 +26,9 @@ export function Detail({ id, screen }: { id: number; screen: Screen }) {
   const [folder, setFolder] = useState<string | null>(null);
   const downloadDir = folder ?? settings?.download_dir ?? '';
 
+  // Part of what smart picks learn from; nothing depends on it arriving.
+  useEffect(() => void api(`/items/${id}/opened`, { method: 'POST' }).catch(() => {}), [id]);
+
   // Slide-out animation state
   const [dx, setDx] = useState(0);
   const [settle, setSettle] = useState(false);

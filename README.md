@@ -106,7 +106,23 @@ Sign in once with the API token at your `https://` address and choose **Add a pa
 | `TRUST_PROXY` | private networks | Addresses or ranges of reverse proxies to believe, comma separated. Only needed if your proxy has a public address. |
 | `DATA_DIR` | `/data` | SQLite DB and cached images. **Back this up.** |
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | |
+| `OLLAMA_URL` | empty | Starting value for the Ollama address on the Smart picks screen. |
 | `ALLOW_PRIVATE_HOSTS` | off | Set `1` only for testing: disables the SSRF guard on detail pages and images. |
+
+## Smart picks
+
+Menu → **Smart picks**. Every new item gets a score out of 100 for how well it matches what you like, with a short reason. Sort Today by **For you** to see the best first. Nothing about your taste leaves your server.
+
+**What it learns from:** what you send, hide and undo (kept even after items are pruned), your Jellyfin watch history, and what Transmission holds. Finished, rewatched and favourite titles count for a title, abandoned ones against. Things you already have are not suggested again.
+
+**Set it up** (both optional; picks work with neither, less cleverly):
+
+1. *Jellyfin*: in Jellyfin, Dashboard → API Keys → add one. Enter the address (e.g. `http://<nas-ip>:8096`) and key on the Smart picks screen. The app only reads.
+2. *GPU*: in TrueNAS, Apps → Discover Apps → install **Ollama**, and under *Resources Configuration* tick your NVIDIA card. Enter `http://<nas-ip>:30068` (the app's default port) on the Smart picks screen. The model (`embeddinggemma`, about 620 MB) downloads by itself. Ollama has no password, so don't publish it through your reverse proxy.
+
+The model runs in short batches, is unloaded straight afterwards, and waits while Jellyfin is converting video. This app's own container needs no GPU access.
+
+**Automatic downloads** start as practice: the app notes what it would have downloaded, then checks what you did with it. Sending it (or another release of the same episode or film) counts as right; hiding it, or passing on it for three days while using the app, counts as wrong. After 15 results with at least 80% right in a category, you can switch that category on. If the record drops below that, it goes back to practising. It only takes single episodes, films and music, never from sources marked NSFW, and stops at the limits you set: per day, GB per day, fewest seeders and free disk space. Every automatic download is listed with an Undo.
 
 ## How it works
 
@@ -150,5 +166,5 @@ All under `/api`, `Authorization: Bearer <token>` (or a passkey session cookie p
 - **"Download to"** is a text field with your recent folders (Transmission's RPC can't list directories), defaulting to the folder in Settings.
 - **Feed window**: "Today" shows new + sent items from the last 7 days (matching your Knaben `seen=604800`). Hiding is permanent until Undo; deleting old items (Sources → Database, off by default) removes items older than N days every 6 hours, except ones you sent.
 - **Deleted items stay deleted**: the server remembers their hashes until no feed has listed them for 90 days.
-- Not built (spec marks as optional/later): auto-hide/auto-download rules, SSE events, Torznab search (RSS poll only).
+- Not built (spec marks as optional/later): hand-written auto-hide/auto-download rules, SSE events, Torznab search (RSS poll only).
 - Docker image build was not run locally (daemon was off); the server compiles and runs from `dist/`, and the web build is verified.

@@ -16,6 +16,9 @@ export interface ListItem {
   source_name: string;
   /** True when any source listing this item is marked NSFW; don't load its images unprompted. */
   nsfw: boolean;
+  /** How well it matches past choices, 0 to 100; null until it has been scored. */
+  score: number | null;
+  score_reason: string | null;
 }
 export interface ItemsPage {
   items: ListItem[];

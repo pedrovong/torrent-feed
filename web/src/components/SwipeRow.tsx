@@ -4,6 +4,8 @@ import { catColor, formatAge, formatSize, haptic } from '../lib';
 
 const SEND_THRESHOLD = 90;
 const TAP_SLOP = 8;
+/** Same bar as PICK_SCORE on the server. */
+const PICK_SCORE = 75;
 
 interface Props {
   item: ListItem;
@@ -114,6 +116,7 @@ export function SwipeRow({ item, onOpen, onSend, onHide }: Props) {
             <span>{formatSize(item.size_bytes)}</span>
             <span>{formatAge(item.published_at)}</span>
           </div>
+          {item.score !== null && item.score >= PICK_SCORE && !sent && <div className="row-reason">✦ {item.score_reason ?? 'Matches your taste'}</div>}
         </div>
         <div className="row-stats">
           <div className="seed">▲ {item.seeders}</div>

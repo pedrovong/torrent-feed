@@ -177,6 +177,13 @@ describe('scoring', () => {
     expect(taste.scoreItem(thing('C S01E01'), p)).toEqual({ score: 27, reason: null, have: false });
   });
 
+  it('does not take a few hidden items as praise for everything else', () => {
+    const feed = Array.from({ length: 100 }, (_, i) => thing(`Filler${i} Something${i} S01E01`, { origin: `Site ${i % 5}` }));
+    const p = taste.buildProfile(Array.from({ length: 8 }, (_, i) => judged(`Nope${i} S01E01`, false)), [], feed);
+    expect(taste.scoreItem(thing('Entirely Different Words S01E01'), p).score).toBeLessThan(40);
+    expect(taste.scoreItem(thing('Entirely Different Words S01E01'), p).reason).toBeNull();
+  });
+
   it('reads liking and abandonment out of Jellyfin', () => {
     const now = Date.parse('2026-12-27');
     const ep = (SeriesId: string, IndexNumber: number, UserData = {}, over = {}) => ({ Id: `${SeriesId}${IndexNumber}`, Type: 'Episode', SeriesId, SeriesName: SeriesId, ParentIndexNumber: 1, IndexNumber, UserData, ...over });
@@ -190,7 +197,7 @@ describe('scoring', () => {
         { Id: 'Dropped', Type: 'Series', Name: 'Dropped' },
         ep('Dropped', 1, { Played: true, LastPlayedDate: '2026-01-01T00:00:00Z' }),
         ep('Dropped', 2),
-        movie('Seen', { Played: true, PlayCount: 1 }),
+        movie('Seen (2020)', { Played: true, PlayCount: 1 }),
         movie('Half', { PlayedPercentage: 20, LastPlayedDate: '2026-01-01T00:00:00Z' }),
         movie('Unwatched', {}),
       ],

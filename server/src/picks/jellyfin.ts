@@ -46,6 +46,9 @@ export async function isTranscoding(): Promise<boolean> {
   return sessions.some((s) => s.NowPlayingItem && s.TranscodingInfo && !s.TranscodingInfo.IsVideoDirect);
 }
 
+/** Without matched metadata Jellyfin names things after the folder: "Arrival (2016)". */
+const plainName = (s: string) => s.replace(/\s*\((?:19|20)\d{2}\)\s*$/, '') || s;
+
 const DAY = 86_400_000;
 const PAGE = 500;
 
@@ -81,7 +84,7 @@ export function toLibrary(items: any[], now = Date.now()): LibraryEntry[] {
     if (it.SeriesName && it.IndexNumber != null) {
       // A double episode is one file with a start and an end number.
       for (let n = it.IndexNumber; n <= Math.min(it.IndexNumberEnd ?? it.IndexNumber, it.IndexNumber + 20); n++)
-        out.push({ ext_id: `${it.Id}:${n}`, kind: 'episode', name: it.SeriesName, year: null, season: it.ParentIndexNumber ?? 1, episode: n, signal: 0, why: null, about: null });
+        out.push({ ext_id: `${it.Id}:${n}`, kind: 'episode', name: plainName(it.SeriesName), year: null, season: it.ParentIndexNumber ?? 1, episode: n, signal: 0, why: null, about: null });
     }
   }
   for (const it of items) {
@@ -103,8 +106,8 @@ export function toLibrary(items: any[], now = Date.now()): LibraryEntry[] {
       else if (s && s.played > 0 && now - s.last > 60 * DAY) [signal, why] = [-0.7, 'You stopped watching this'];
       else if (s && s.played > 0) [signal, why] = [0.6, 'You started this in Jellyfin'];
     }
-    const about = [it.Name, (it.Genres ?? []).slice(0, 4).join(', '), String(it.Overview ?? '').slice(0, 300)].filter(Boolean).join('. ');
-    out.push({ ext_id: it.Id, kind: it.Type === 'Movie' ? 'movie' : 'series', name: it.Name, year: it.ProductionYear ?? null, season: null, episode: null, signal, why, about });
+    const about = [plainName(it.Name), (it.Genres ?? []).slice(0, 4).join(', '), String(it.Overview ?? '').slice(0, 300)].filter(Boolean).join('. ');
+    out.push({ ext_id: it.Id, kind: it.Type === 'Movie' ? 'movie' : 'series', name: plainName(it.Name), year: it.ProductionYear ?? null, season: null, episode: null, signal, why, about });
   }
   return out;
 }

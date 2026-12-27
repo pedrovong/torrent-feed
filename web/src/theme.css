@@ -893,3 +893,10 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+.row-reason {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}

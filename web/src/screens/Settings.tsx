@@ -14,7 +14,7 @@ const THEMES: Array<[ThemePref, string]> = [
 ];
 
 /** Text field that commits on blur, so we don't PUT on every keystroke. */
-function Field({ label, value, onCommit, type = 'text', placeholder }: { label: string; value: string; onCommit: (v: string) => void; type?: string; placeholder?: string }) {
+export function Field({ label, value, onCommit, type = 'text', placeholder }: { label: string; value: string; onCommit: (v: string) => void; type?: string; placeholder?: string }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   return (

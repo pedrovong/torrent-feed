@@ -8,6 +8,7 @@ import { useToast } from '../components/Toast';
 import { updateConfig, useConfig, type FeedSort, type SortOrder } from '../store';
 
 const SORT_OPTIONS: Array<{ value: FeedSort; label: string; natural: SortOrder }> = [
+  { value: 'score', label: 'For you', natural: 'desc' },
   { value: 'date', label: 'Date', natural: 'desc' },
   { value: 'seeders', label: 'Seeders', natural: 'desc' },
   { value: 'leechers', label: 'Leechers', natural: 'desc' },
@@ -27,7 +28,8 @@ export function Feed() {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       api<ItemsPage>(
-        itemsQuery({ state: 'new,sent', sort, order, since_days: 7, limit: 50, cursor: pageParam }),
+        itemsQuery({ // Picks are for deciding on, so what's already sent is left out.
+          state: sort === 'score' ? 'new' : 'new,sent', sort, order, since_days: 7, limit: 50, cursor: pageParam }),
         { signal },
       ),
     getNextPageParam: (p) => p.next_cursor ?? undefined,

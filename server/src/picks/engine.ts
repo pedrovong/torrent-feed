@@ -6,7 +6,7 @@ import { rpc } from '../transmission.js';
 import { dot, dropUnusedVectors, embedMissing, embeddingsConfigured, storedVectors } from './embed.js';
 import { fetchLibrary, jellyfinConfigured } from './jellyfin.js';
 import { AUTO_CATEGORIES, autoCategories, decisions, pickSetting, titleKey, type AutoCategory } from './store.js';
-import { buildProfile, cleanName, PICK_SCORE, scoreItem, type Judged, type LibraryEntry, type Profile, type Scorable, type Similar } from './taste.js';
+import { AUTO_SCORE, buildProfile, cleanName, scoreItem, type Judged, type LibraryEntry, type Profile, type Scorable, type Similar } from './taste.js';
 
 const DAY = 86_400_000;
 const GB = 1024 ** 3;
@@ -83,10 +83,12 @@ function loadTaste(stamp: string) {
     .prepare(`SELECT info_hash, title, category, tags_json, origin FROM items WHERE state = 'new' ORDER BY id DESC LIMIT 1000`)
     .all() as Array<Omit<Row, 'tags' | 'title_key'>>;
 
+  // A torrent that was sent from here is better described by the choice than by its file name.
+  const known = new Set(judged.map((j) => j.info_hash));
   const refs = (liked: boolean): Ref[] => {
     const byText = new Map<string, Ref>();
     for (const e of [...library].sort((a, b) => Math.abs(b.signal) - Math.abs(a.signal))) {
-      if (byText.size >= MAX_REFS || !(liked ? e.signal > 0.2 : e.signal < 0)) continue;
+      if (byText.size >= MAX_REFS || !(liked ? e.signal > 0.2 : e.signal < 0) || known.has(e.ext_id)) continue;
       const name = e.kind === 'torrent' ? itemText(e.name, 'Other') : e.name;
       byText.set(e.about ?? name, { text: e.about ?? name, name: key(name), label: e.kind === 'torrent' ? null : e.name });
     }
@@ -263,7 +265,9 @@ export const autoStatus = () => autoError;
 
 async function enoughSpace(size: number): Promise<boolean> {
   const dir = getSetting('download_dir') || String((await rpc('session-get', { fields: ['download-dir'] }))['download-dir'] ?? '');
-  const r = await rpc('free-space', { path: dir });
+  const r = await rpc('free-space', { path: dir }).catch((e: Error) => {
+    throw new Error(`couldn't check free space in ${dir}: ${e.message}`);
+  });
   const free = Number(r['size-bytes']);
   if (!(free >= 0)) throw new Error('Transmission did not report free space');
   return free - size >= Number(pickSetting('auto_min_free_gb')) * GB;
@@ -287,7 +291,7 @@ async function choosePicks(): Promise<void> {
            AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.nsfw AND (s.id = i.source_id OR s.id IN (SELECT source_id FROM item_extra_sources WHERE item_id = i.id)))
          ORDER BY i.score DESC, i.seeders DESC`,
       )
-      .all(PICK_SCORE, now - 2 * DAY, Number(pickSetting('auto_min_seeders')), ...AUTO_CATEGORIES) as any[]
+      .all(AUTO_SCORE, now - 2 * DAY, Number(pickSetting('auto_min_seeders')), ...AUTO_CATEGORIES) as any[]
   ).map(toScorable);
   if (!rows.length) return;
 

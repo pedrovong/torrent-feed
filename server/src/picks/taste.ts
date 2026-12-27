@@ -46,6 +46,8 @@ export interface Score {
 
 /** A film or show at this score or above is presented as a pick. */
 export const PICK_SCORE = 75;
+/** Downloading by itself asks for more than being worth a look. */
+export const AUTO_SCORE = 85;
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -162,16 +164,16 @@ export function buildProfile(judged: Judged[], library: LibraryEntry[], passedOv
 
 // ---- scoring -----------------------------------------------------------------
 
-/** How much commoner a feature is in what was liked than in the feed, less the same for hidden. */
+/**
+ * How much more often a feature was liked than its share of the feed predicts, less the same for
+ * hidden. Comparing counts, not rates, keeps this near zero for a rare word that simply never came up.
+ */
 function logRatio(p: Profile, f: string): number {
   const everything = p.totals.liked + p.totals.hidden + p.totals.background;
-  const seen = (p.liked.get(f) ?? 0) + (p.hidden.get(f) ?? 0) + (p.background.get(f) ?? 0);
-  const base = (seen + 0.5) / (everything + 1);
-  // Pulled towards the base rate until there are enough choices to say otherwise.
-  const rate = (n: number, total: number) => (n + PRIOR * base) / (total + PRIOR);
-  return Math.log(rate(p.liked.get(f) ?? 0, p.totals.liked) / base) - Math.log(rate(p.hidden.get(f) ?? 0, p.totals.hidden) / base);
+  const share = ((p.liked.get(f) ?? 0) + (p.hidden.get(f) ?? 0) + (p.background.get(f) ?? 0)) / Math.max(1, everything);
+  const surprise = (n: number, total: number) => Math.log((n + 1) / (total * share + 1));
+  return surprise(p.liked.get(f) ?? 0, p.totals.liked) - surprise(p.hidden.get(f) ?? 0, p.totals.hidden);
 }
-const PRIOR = 8;
 /** Score for something nothing is known about: 1 / (1 + e) is about 27. */
 const NEUTRAL = -1;
 
@@ -183,7 +185,7 @@ export interface Similar {
 }
 
 export function scoreItem(it: Scorable, p: Profile, similar: Similar | null = null): Score {
-  const parts: Array<{ v: number; why: string | null }> = [];
+  const parts: Array<{ v: number; why: string | null; dull?: boolean }> = [];
   const r = parseRelease(it.title, it.category);
 
   // An episode is covered by its whole season, but not the other way round.
@@ -205,25 +207,27 @@ export function scoreItem(it: Scorable, p: Profile, similar: Similar | null = nu
   }
 
   const groups: Record<string, { v: number; best: number; why: string | null }> = {};
-  const limits: Record<string, number> = { cat: 0.8, site: 0.8, tag: 1, genre: 1.2, word: 1.6 };
+  const limits: Record<string, number> = { cat: 0.5, site: 0.5, tag: 0.6, genre: 1, word: 1.2 };
   for (const f of habits(it)) {
     const kind = f.slice(0, f.indexOf(':'));
     const name = f.slice(f.lastIndexOf(':') + 1);
     const v = logRatio(p, f);
     const g = (groups[kind] ??= { v: 0, best: 0, why: null });
     g.v += v;
-    if (v > g.best) {
+    // One send isn't "often".
+    if (v > g.best && (p.liked.get(f) ?? 0) >= 2) {
       g.best = v;
       g.why = { cat: `You often send ${name}`, site: `You often send ${it.category} from ${name}`, tag: `You often pick ${name}`, genre: `You like ${name}`, word: `You often send “${name}”` }[kind] ?? null;
     }
   }
-  for (const [kind, g] of Object.entries(groups)) parts.push({ v: clamp(g.v, -limits[kind], limits[kind]), why: g.why });
+  for (const [kind, g] of Object.entries(groups)) parts.push({ v: clamp(g.v, -limits[kind], limits[kind]), why: g.why, dull: kind === 'tag' || kind === 'cat' || kind === 'site' });
 
-  if (similar) parts.push({ v: clamp(0.8 * similar.z, -1.5, 2), why: similar.to ? `Similar to ${similar.to}` : "Similar to things you've sent" });
+  if (similar) parts.push({ v: clamp(0.7 * similar.z, -1.2, 1.8), why: similar.to ? `Similar to ${similar.to}` : "Similar to things you've sent" });
   if (it.seeders === 0) parts.push({ v: -0.7, why: 'No seeders' });
 
   const sum = parts.reduce((a, x) => a + x.v, NEUTRAL);
-  const top = parts.filter((x) => (sum >= 0 ? x.v > 0.3 : x.v < -0.3) && x.why).sort((a, b) => Math.abs(b.v) - Math.abs(a.v))[0];
+  const top = parts.filter((x) => (sum >= 0 ? x.v > 0.3 : x.v < -0.3) && x.why).sort((a, b) => Number(!!a.dull) - Number(!!b.dull) || Math.abs(b.v) - Math.abs(a.v))[0];
+  // What it is says more than how it was encoded, so quality is the reason of last resort.
   // "You often send X" makes no sense as the reason for a low score.
   const reason = top && (sum >= 0 || /^(You hid|You stopped|No seeders)/.test(top.why!)) ? top.why : null;
   return { score: Math.round(100 / (1 + Math.exp(-sum))), reason, have: false };

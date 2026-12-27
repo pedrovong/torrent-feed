@@ -26,6 +26,12 @@ const baseUrl = () => {
 const post = (path: string, body: unknown, timeoutMs: number) =>
   fetch(baseUrl() + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
 
+/**
+ * EmbeddingGemma expects to be told the task. On 80 well-known titles in five genres this
+ * instruction sorted them best (0.85 AUC, against 0.74 without one and 0.80 for qwen3-embedding:0.6b).
+ */
+const prompt = (text: string) => (model().startsWith('embeddinggemma') ? `task: clustering | query: ${text}` : text);
+
 let pulling = false;
 /** Downloads the model through Ollama, so there is no command to run on the server. */
 async function pull(name: string) {
@@ -98,7 +104,7 @@ export async function embedMissing(texts: Iterable<string>): Promise<number> {
       }
       const batch = todo.slice(i, i + BATCH);
       const last = i + BATCH >= todo.length;
-      const res = await post('/api/embed', { model: m, input: batch, dimensions: DIMENSIONS, truncate: true, keep_alive: last ? 0 : '1m' }, 120_000);
+      const res = await post('/api/embed', { model: m, input: batch.map(prompt), dimensions: DIMENSIONS, truncate: true, keep_alive: last ? 0 : '1m' }, 120_000);
       if (res.status === 404) {
         setGpu('downloading', `Downloading the ${m} model`);
         void pull(m);

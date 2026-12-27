@@ -12,12 +12,13 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - cheerio's `domutils` has open advisories (slow on deeply nested HTML). `load()` in `detailParser.ts` guards against it; upgrade when cheerio allows.
 
 ## Ideas (from the handoff, not built)
-- Auto-hide / auto-download rules (regex, category, min seeders).
+- Auto-hide / auto-download rules (regex, category, min seeders). Smart picks cover taste-based downloads; exact rules such as "always get new episodes of this show in 1080p" are not built.
 - SSE `/events` for live "N new" updates (currently polls `/status?since=`).
 - Torznab search (currently RSS poll only).
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-27: Smart picks: choice log, 0-100 score with a reason, "For you" order, Jellyfin history, Ollama embeddings on the GPU, practice mode, and auto-download per category once proven. Tested against real Jellyfin 12.4, Transmission and Ollama 0.40 (on CPU); not yet on the RTX 3070.
 - 2026-12-27: Security review fixes: token guess limit can't be dodged with a fake `X-Forwarded-For`, example token ignored, saved cookies only go to listed sites, private addresses in IPv6 form blocked, hardening headers, package updates, pinned build actions.
 - 2026-12-27: Bug fixes: Undo leaves torrents alone that Transmission already had and reports failures; Undo after dismissing a sent item; numeric (Torznab) categories; "N new" count; automatic deletion of old items (off by default), which stay deleted; Settings folder used on the detail page; image loading capped; opened item jumps the queue.
 - 2026-12-27: Pirate Bay descriptions, linked images and file lists via apibay.org, with a later re-check for torrents it doesn't list yet.

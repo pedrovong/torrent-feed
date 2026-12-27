@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Detail } from './screens/Detail';
 import { Feed } from './screens/Feed';
 import { Search } from './screens/Search';
+import { Picks } from './screens/Picks';
 import { Settings } from './screens/Settings';
 import { Sources } from './screens/Sources';
 import { SignIn } from './screens/SignIn';
@@ -25,6 +26,7 @@ export function App() {
       {screen === 'feed' && <Feed />}
       {screen === 'search' && <Search />}
       {screen === 'sources' && <Sources />}
+      {screen === 'picks' && <Picks />}
       {screen === 'settings' && <Settings />}
       {itemId !== null && <Detail key={itemId} id={itemId} screen={screen} />}
     </>

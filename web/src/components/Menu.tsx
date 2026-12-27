@@ -5,6 +5,7 @@ const ITEMS: Array<{ screen: Screen; label: string }> = [
   { screen: 'feed', label: 'Feed' },
   { screen: 'search', label: 'Search' },
   { screen: 'sources', label: 'Sources' },
+  { screen: 'picks', label: 'Smart picks' },
   { screen: 'settings', label: 'Settings' },
 ];
 

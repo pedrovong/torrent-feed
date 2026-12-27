@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
  */
 export type ThemePref = 'system' | 'light' | 'dark';
 export type SortOrder = 'asc' | 'desc';
-export type FeedSort = 'date' | 'seeders' | 'leechers' | 'title';
+export type FeedSort = 'date' | 'seeders' | 'leechers' | 'title' | 'score';
 export interface Config {
   serverUrl: string; // '' = same origin as the web app
   token: string;
