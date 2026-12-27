@@ -3,7 +3,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { IMAGES_DIR } from './config.js';
 import { db } from './db.js';
-import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, sanitizeDescription, type ParsedDetails } from './detailParser.js';
+import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, sanitizeDescription, saysMoreThanTitle, type ParsedDetails } from './detailParser.js';
 import { safeFetch } from './safeFetch.js';
 import { parseHeaders } from './sources/index.js';
 import type { Category } from './normalize.js';
@@ -112,7 +112,7 @@ async function processItem(id: number) {
       .catch(() => []);
   }
 
-  const hasText = htmlToParagraphs(description).length > 0;
+  const hasText = saysMoreThanTitle(description, item.title);
   if (!hasText || !imageUrls.length) {
     const info = await lookupTitle(item.title, item.category).catch(() => null);
     if (info && !hasText && info.description_html) {

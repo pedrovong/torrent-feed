@@ -59,6 +59,13 @@ export function htmlToParagraphs(html: string | null): string[] {
     .filter(Boolean);
 }
 
+/** False for empty text and for Knaben's Pirate Bay filler: "Uploader: x" followed by the title again. */
+export function saysMoreThanTitle(html: string | null, title: string): boolean {
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const text = norm(htmlToParagraphs(html).join('\n').replace(/^uploader:.*$/im, ''));
+  return text !== '' && !norm(title).includes(text);
+}
+
 function resolveUrl(raw: string | undefined, base: string): string | null {
   if (!raw) return null;
   try {

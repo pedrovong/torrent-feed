@@ -113,7 +113,7 @@ Where the details come from, checked against the live Knaben feed on 2026-12-27:
 | Nyaa | From its page (Markdown, inline images) | From its page |
 | Tokyo Toshokan | Submitter's comment and website, when given; the site has no images | From the `.torrent` |
 | YTS | Catalogue | From the `.torrent` |
-| The Pirate Bay, 1337x | Knaben's short description when it has one, otherwise catalogue | None |
+| The Pirate Bay, 1337x | Catalogue for TV and films; otherwise only Knaben's text, which just repeats the title and uploader | None |
 
 1337x and YTS pages were not reachable from the test machine, so if either loads for you, its own description is used.
 

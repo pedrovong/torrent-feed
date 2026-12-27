@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hashFromMagnet, mapCategory, parseSize, parseTags } from './normalize.js';
 import { parseKnaben } from './sources/knaben.js';
 import { parseRss } from './sources/rss.js';
-import { htmlToParagraphs, parseDetailPage } from './detailParser.js';
+import { htmlToParagraphs, parseDetailPage, saysMoreThanTitle } from './detailParser.js';
 import { lookupTitle, parseRelease } from './titleInfo.js';
 import { filesFromTorrent } from './torrentFile.js';
 import { isPrivateIp } from './safeFetch.js';
@@ -87,6 +87,14 @@ describe('real page layouts', () => {
   it('uses the guid as the page when an RSS link is the .torrent', () => {
     const [it] = parseRss('<rss><channel><item><title>A</title><link>https://n.example/download/1.torrent</link><guid>https://n.example/view/1</guid></item></channel></rss>');
     expect(it).toMatchObject({ torrent_url: 'https://n.example/download/1.torrent', details_url: 'https://n.example/view/1' });
+  });
+});
+
+describe('filler descriptions', () => {
+  it('ignores an uploader line plus the repeated title', () => {
+    expect(saysMoreThanTitle('Uploader: Anonymous<br>Toto - Toto IV (1982) [FLAC 24-44]', 'Toto - Toto IV (1982) [FLAC 24-44]')).toBe(false);
+    expect(saysMoreThanTitle('Uploader: Anonymous<br>Remastered from the original tapes', 'Toto - Toto IV')).toBe(true);
+    expect(saysMoreThanTitle(null, 'Toto')).toBe(false);
   });
 });
 
