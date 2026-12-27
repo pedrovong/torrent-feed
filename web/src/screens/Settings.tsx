@@ -100,6 +100,14 @@ export function Settings() {
                 {status.isPending ? '…' : connected ? `● Connected · v${status.data.version}` : `● ${(status.error as Error).message}`}
               </span>
             </div>
+            {status.data?.build && (
+              <div className="list-row">
+                <span className="primary">Running build</span>
+                <a className="value" href={`https://github.com/pedrovong/torrent-feed/commit/${status.data.build}`} target="_blank" rel="noreferrer">
+                  {status.data.build.slice(0, 7)}
+                </a>
+              </div>
+            )}
           </div>
         </Section>
 
