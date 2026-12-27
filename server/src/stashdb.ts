@@ -1,5 +1,6 @@
 import { getSetting } from './db.js';
 import { isBlockedTitle } from './imageRules.js';
+import { log } from './log.js';
 import { type Performer } from './performers.js';
 import { safeFetch } from './safeFetch.js';
 import { key } from './titleInfo.js';
@@ -12,17 +13,26 @@ export class StashKeyRejected extends Error {
   }
 }
 
-let troubleAt = 0;
-/** When StashDB last refused or failed. */
-export const stashTroubleAt = () => troubleAt;
+/** After a refusal or failure the background task leaves StashDB alone: a minute at first, longer when it goes on. */
+let pausedUntil = 0;
+let failures = 0;
+export const stashPausedUntil = () => pausedUntil;
+/** StashDB answered, but not to this question. That says nothing about the next one. */
+class QueryFailed extends Error {}
 
 export const stashConfigured = () => !!getSetting('stashdb_key');
 
 async function ask(query: string, variables: object = {}): Promise<any> {
   try {
-    return await request(query, variables, getSetting('stashdb_key'));
+    const data = await request(query, variables, getSetting('stashdb_key'));
+    failures = 0;
+    return data;
   } catch (e) {
-    troubleAt = Date.now();
+    if (!(e instanceof QueryFailed)) {
+      const minutes = Math.min(2 ** failures++, 15);
+      pausedUntil = Date.now() + minutes * 60_000;
+      log('Images', 'error', `${(e as Error).message}. Leaving StashDB alone for ${minutes} min`);
+    }
     throw e;
   }
 }
@@ -40,14 +50,14 @@ async function request(query: string, variables: object, credential: string): Pr
   const reply = JSON.parse(res.body.toString('utf8'));
   const error = reply.errors?.[0]?.message;
   if (error === 'not authorized') throw new StashKeyRejected();
-  if (error || !reply.data) throw new Error(`StashDB: ${error ?? 'empty reply'}`);
+  if (error || !reply.data) throw new QueryFailed(`StashDB: ${error ?? 'empty reply'}`);
   return reply.data;
 }
 export type Ask = (query: string, variables?: object) => Promise<any>;
 
 export async function checkStashKey(credential: string): Promise<void> {
   if (!(await request('{me{name}}', {}, credential)).me) throw new StashKeyRejected();
-  troubleAt = 0;
+  pausedUntil = failures = 0;
 }
 
 const SCENES = `query($term:String!){searchScenes(term:$term,per_page:10){scenes{
@@ -110,7 +120,7 @@ const squash = (s: string) => key(s).replace(/ /g, '');
 const DAY = 86_400_000;
 
 /** The scene itself if StashDB has it, otherwise the performers it names. A near miss gives nothing. */
-export async function findOnStash(title: string, search: Ask = ask): Promise<{ about: string; image_urls: string[] } | null> {
+export async function findOnStash(title: string, search: Ask = ask, tried: string[] = []): Promise<{ about: string; image_urls: string[] } | null> {
   if (isBlockedTitle(title)) return null;
   const { term, date, people, maybe } = parseScene(title);
   if (!key(term).includes(' ')) return null;
@@ -131,6 +141,7 @@ export async function findOnStash(title: string, search: Ask = ask): Promise<{ a
   const found: Performer[] = [];
   let last = '';
   const look = async (name: string, aliases: boolean) => {
+    if (!tried.includes(name)) tried.push(name);
     if (last && (name.startsWith(`${last} `) || last.startsWith(`${name} `))) return; // the same person, longer or shorter
     const hits = (await search(PERFORMERS, { term: name })).searchPerformers.performers as any[];
     const exact = (names: string[]) => names.some((n) => key(n) === key(name));

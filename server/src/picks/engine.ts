@@ -1,6 +1,7 @@
 import { db, getSetting, IS_NSFW } from '../db.js';
 import { key } from '../titleInfo.js';
 import type { Category } from '../normalize.js';
+import { log } from '../log.js';
 import { sendItem } from '../send.js';
 import { rpc } from '../transmission.js';
 import { dot, dropUnusedVectors, embedMissing, embeddingsConfigured, storedVectors } from './embed.js';
@@ -50,8 +51,10 @@ export async function syncLibrary(): Promise<void> {
     try {
       replaceLibrary(source, on ? await load() : []);
       sync[source] = { at: on ? Date.now() : null, error: null };
+      if (on) log('Picks', 'info', 'library read', { about: source === 'jellyfin' ? 'Jellyfin' : 'Transmission' });
     } catch (e) {
       sync[source].error = (e as Error).message;
+      log('Picks', 'error', (e as Error).message, { about: source === 'jellyfin' ? 'Jellyfin' : 'Transmission' });
     }
   };
   await Promise.all([one('jellyfin', jellyfinConfigured(), fetchLibrary), one('transmission', !!getSetting('transmission_url'), fetchTransmission)]);
@@ -322,6 +325,7 @@ async function choosePicks(): Promise<void> {
       try {
         if (!(await enoughSpace(it.size_bytes))) {
           autoError = 'Paused: not enough free disk space';
+          log('Picks', 'warn', autoError, { about: 'Auto-download' });
           autoRetryAt = now + 15 * 60_000;
           continue;
         }
@@ -331,11 +335,13 @@ async function choosePicks(): Promise<void> {
         auto = 1;
       } catch (e) {
         autoError = `Paused: ${(e as Error).message}`;
+        log('Picks', 'error', autoError, { about: 'Auto-download' });
         autoRetryAt = now + 15 * 60_000;
         continue;
       }
     }
     insertPick.run({ ...it, at: Date.now(), auto });
+    log('Picks', 'info', auto ? 'downloaded' : 'picked for practice, not downloaded', { about: it.title });
     today.n++;
     today.bytes += it.size_bytes;
   }

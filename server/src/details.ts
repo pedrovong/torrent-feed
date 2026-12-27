@@ -8,6 +8,7 @@ import { textBlocks } from './imageRules.js';
 import { safeFetch } from './safeFetch.js';
 import { findPerformers } from './performers.js';
 import { findOnStash, stashConfigured } from './stashdb.js';
+import { log } from './log.js';
 import { fetchPirateBay, pirateBayId } from './pirateBay.js';
 import { detailHeaderSites, parseHeaders } from './sources/index.js';
 import type { Category } from './normalize.js';
@@ -41,6 +42,9 @@ interface Lane {
 const opened: Lane = { queue: [], running: false };
 const background: Lane = { queue: [], running: false };
 export const backgroundIdle = () => !background.running;
+let current: { id: number; since: number } | null = null;
+/** What the background lane is busy with. */
+export const backgroundItem = () => current;
 
 const THIN_CHARS = 400;
 const GAP_MS = 1500; // be polite to third-party sites
@@ -79,8 +83,11 @@ async function drain(lane: Lane) {
   try {
     while (queue.length) {
       const id = queue.shift()!;
+      const at = Date.now();
+      const tried: string[] = [];
+      if (lane === background) current = { id, since: at };
       try {
-        await processItem(id);
+        await processItem(id, tried);
       } catch (e) {
         db.prepare(`UPDATE items SET details_status = 'failed', details_error = ?, details_fetched_at = ? WHERE id = ?`).run(
           (e as Error).message.slice(0, 300),
@@ -88,11 +95,30 @@ async function drain(lane: Lane) {
           id,
         );
       }
+      logItem(id, lane === opened, Date.now() - at, tried);
       if (queue.length) await new Promise((r) => setTimeout(r, GAP_MS));
     }
   } finally {
     lane.running = false;
+    if (lane === background) current = null;
   }
+}
+
+function logItem(id: number, wasOpened: boolean, ms: number, tried: string[]) {
+  const r = db
+    .prepare(
+      `SELECT i.title, i.details_status, i.details_error, i.poster_source, ${IS_NSFW} AS nsfw, ${IMAGES_BLOCKED} AS blocked, COALESCE(length(i.description_html), 0) > 0 AS text,
+              (SELECT COUNT(*) FROM item_images m WHERE m.item_id = i.id AND m.status = 'ok') AS ok, (SELECT COUNT(*) FROM item_images m WHERE m.item_id = i.id AND m.status = 'failed') AS failed
+       FROM items i WHERE i.id = ?`,
+    )
+    .get(id) as { title: string; details_status: string; details_error: string | null; poster_source: string | null; nsfw: number; blocked: number; text: number; ok: number; failed: number } | undefined;
+  if (!r) return;
+  // Without what is in brackets: names, which would give an NSFW item away.
+  const from = r.ok && r.poster_source ? ` from ${r.poster_source.replace(/ \(.*$/, '')}` : '';
+  const images = r.blocked ? 'images not allowed for this item' : `${r.ok || 'no'} image${r.ok === 1 ? '' : 's'}${from}${r.failed ? `, ${r.failed} wouldn't load` : ''}`;
+  const parts = [images, r.text ? 'description' : 'no description', `${(ms / 1000).toFixed(1)} s`, ...(wasOpened ? ['opened by you'] : [])];
+  const names = tried.length && !r.ok ? ` (looked for: ${tried.join(', ')})` : '';
+  log('Images', r.details_error ? 'warn' : 'info', parts.join(', ') + (r.details_error ? `. ${r.details_error}` : ''), { about: r.title + names, nsfw: !!r.nsfw });
 }
 
 async function fetchDetailPage(url: string, item: ItemForDetails): Promise<ParsedDetails> {
@@ -121,7 +147,7 @@ async function findPicture(url: string): Promise<string | null> {
   }
 }
 
-async function processItem(id: number) {
+async function processItem(id: number, tried: string[]) {
   const item = db
     .prepare(
       `SELECT i.id, i.info_hash, i.title_key, i.title, i.category, i.poster_source, i.details_source, i.details_url, i.torrent_url, i.description_html,
@@ -232,7 +258,7 @@ async function processItem(id: number) {
   }
 
   // The title alone can be enough to find an image, so this runs even when the uploader's page was refused.
-  if (item.nsfw && !item.blocked) await findNsfwImages(item);
+  if (item.nsfw && !item.blocked) await findNsfwImages(item, tried);
   if (nothing && !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id)) throw pageError;
 
   // Last, because the app polls until the item leaves 'pending' and would miss images that arrive later.
@@ -240,7 +266,7 @@ async function processItem(id: number) {
 }
 
 /** For an NSFW item whose uploader gave no image: the scene or its performers on StashDB, else performers on Wikidata. */
-async function findNsfwImages(item: ItemForDetails) {
+async function findNsfwImages(item: ItemForDetails, tried: string[]) {
   if (process.env.CATALOGUE === '0') return;
   const okImages = () => db.prepare(`SELECT id, source_url, local_path FROM item_images WHERE item_id = ? AND status = 'ok'`).all(item.id) as Array<{ id: number; source_url: string; local_path: string }>;
   const before = okImages();
@@ -269,7 +295,7 @@ async function findNsfwImages(item: ItemForDetails) {
   };
 
   if (stashConfigured()) {
-    const hit = await findOnStash(item.title).catch((e: Error) => void (error = e));
+    const hit = await findOnStash(item.title, undefined, tried).catch((e: Error) => void (error = e));
     if (hit && (await use(`StashDB (${hit.about})`, hit.image_urls))) return;
   }
   const people = await findPerformers(item.title).catch((e: Error) => void (error ??= e));
@@ -301,15 +327,18 @@ async function cacheImage(imageId: number, url: string) {
   }
 }
 
-function deleteImages(where: string) {
-  removeImageFiles(db.prepare(`DELETE FROM item_images WHERE ${where} RETURNING local_path`).all() as Array<{ local_path: string | null }>);
+function deleteImages(where: string): number {
+  const rows = db.prepare(`DELETE FROM item_images WHERE ${where} RETURNING local_path`).all() as Array<{ local_path: string | null }>;
+  removeImageFiles(rows);
+  return rows.length;
 }
 
 /** Deletes images saved for items that must not have any, by an earlier version or before the item was recognised. */
 export function removeBlockedImages(): void {
   // Items from before labels were kept get some hours in which a feed can list them again.
   const which = process.uptime() > 6 * 3600 ? IMAGES_BLOCKED : IMAGES_SURELY_BLOCKED;
-  deleteImages(`item_id IN (SELECT i.id FROM items i WHERE EXISTS (SELECT 1 FROM item_images m WHERE m.item_id = i.id) AND ${which})`);
+  const deleted = deleteImages(`item_id IN (SELECT i.id FROM items i WHERE EXISTS (SELECT 1 FROM item_images m WHERE m.item_id = i.id) AND ${which})`);
+  if (deleted) log('Clean-up', 'info', `Deleted ${deleted} saved image${deleted === 1 ? '' : 's'} of items that must not have any`);
   // Artwork of a show or film goes when only such items use it.
   const art = db
     .prepare(

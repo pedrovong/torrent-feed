@@ -1,6 +1,8 @@
 import { startFetchingAhead } from './ahead.js';
 import { db, getSetting } from './db.js';
 import { assignTitle, pruneTitles, startCatalogue } from './catalogue.js';
+import { log, redact } from './log.js';
+import { connectError } from './safeFetch.js';
 import { removeBlockedImages, removeImageFiles } from './details.js';
 import { labelsBlock } from './imageRules.js';
 import { fileUnder, safeRegex, type Category } from './normalize.js';
@@ -106,10 +108,12 @@ export async function pollSource(id: number): Promise<PollResult> {
     })();
 
     startCatalogue();
+    log('Feeds', 'info', `${seen} item${seen === 1 ? '' : 's'} listed, ${added} new`, { about: src.name });
     return { ok: true, added, seen };
   } catch (e) {
-    const msg = (e as Error).message.slice(0, 300);
+    const msg = redact(connectError(e as Error)).slice(0, 300);
     db.prepare(`UPDATE sources SET last_attempt_at = ?, last_status = 'error', last_error = ?, fail_count = fail_count + 1 WHERE id = ?`).run(now, msg, src.id);
+    log('Feeds', 'error', msg, { about: src.name });
     return { ok: false, added: 0, seen: 0, error: msg };
   } finally {
     polling.delete(id);
@@ -168,5 +172,6 @@ export function prune(olderThanDays: number): number {
   })();
   removeImageFiles(imgs);
   pruneTitles();
+  if (deleted) log('Clean-up', 'info', `Deleted ${deleted} item${deleted === 1 ? '' : 's'} older than ${olderThanDays} days`);
   return deleted;
 }

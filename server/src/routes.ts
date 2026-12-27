@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BUILD_SHA, IMAGES_DIR, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, VERSION } from './config.js';
-import { aheadWaiting } from './ahead.js';
+import { aheadState, aheadWaiting } from './ahead.js';
+import { LOG_AREAS, readLog } from './log.js';
 import { db, IMAGES_BLOCKED, rereadNsfw, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
 import { artFile, GROUP_KEY, ensureTitle, itemTitle, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
@@ -473,6 +474,16 @@ export function registerRoutes(app: FastifyInstance) {
       sources_error: enabled.filter((s) => s.last_status === 'error').length,
       client_configured: !!getSetting('transmission_url'),
       details_waiting: aheadWaiting(),
+    };
+  });
+
+  app.get('/log', async (req) => {
+    const q = z.object({ area: z.enum(LOG_AREAS).optional(), problems: z.enum(['0', '1']).optional(), limit: z.coerce.number().int().min(1).max(1000).default(300) }).parse(req.query);
+    return {
+      entries: readLog({ area: q.area, problems: q.problems === '1', limit: q.limit }).map((e) => ({ ...e, nsfw: !!e.nsfw })),
+      ahead: aheadState(),
+      uptime_s: Math.round(process.uptime()),
+      memory_mb: Math.round(process.memoryUsage.rss() / 1024 ** 2),
     };
   });
 

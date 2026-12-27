@@ -125,6 +125,22 @@ export interface Status {
   /** Items whose description and images are still to be fetched; null when that is turned off. */
   details_waiting: number | null;
 }
+export interface LogEntry {
+  id: number;
+  at: number;
+  level: 'info' | 'warn' | 'error';
+  area: string;
+  about: string | null;
+  nsfw: boolean;
+  message: string;
+  times: number;
+}
+export interface ActivityLog {
+  entries: LogEntry[];
+  ahead: { state: 'off' | 'low_disk' | 'working' | 'stash_paused' | 'done'; waiting: number; left_out: number; busy_s: number | null; paused_until: number | null };
+  uptime_s: number;
+  memory_mb: number;
+}
 export interface ServerSettings {
   transmission_url: string;
   transmission_user: string;
