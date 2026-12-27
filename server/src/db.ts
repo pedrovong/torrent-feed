@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS sources (
   last_status TEXT,                            -- ok | error
   last_error TEXT,
   fail_count INTEGER NOT NULL DEFAULT 0,
-  item_count INTEGER NOT NULL DEFAULT 0
+  item_count INTEGER NOT NULL DEFAULT 0,
+  nsfw INTEGER NOT NULL DEFAULT 0              -- clients keep image previews hidden until asked
 );
 
 CREATE TABLE IF NOT EXISTS items (
@@ -55,6 +56,14 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE INDEX IF NOT EXISTS idx_items_feed ON items(published_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_items_state ON items(state, published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_items_category ON items(category, published_at DESC);
+
+-- Other sources that also list an item (items.source_id is the one that ingested it first).
+CREATE TABLE IF NOT EXISTS item_extra_sources (
+  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  PRIMARY KEY (item_id, source_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_item_extra_sources_source ON item_extra_sources(source_id);
 
 CREATE TABLE IF NOT EXISTS item_files (
   item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
@@ -93,6 +102,19 @@ CREATE TRIGGER IF NOT EXISTS items_au AFTER UPDATE OF title, description_html ON
   INSERT INTO items_fts(rowid, title, description) VALUES (new.id, new.title, COALESCE(new.description_html, ''));
 END;
 `);
+
+// Columns added after the first release; CREATE TABLE IF NOT EXISTS doesn't alter existing databases.
+const sourceColumns = db.pragma('table_info(sources)') as Array<{ name: string }>;
+if (!sourceColumns.some((c) => c.name === 'nsfw')) db.exec('ALTER TABLE sources ADD COLUMN nsfw INTEGER NOT NULL DEFAULT 0');
+
+// Which catalogue the text or the poster came from when it wasn't the source page (e.g. "TVmaze").
+if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'details_source')) {
+  db.exec('ALTER TABLE items ADD COLUMN details_source TEXT');
+  db.exec('ALTER TABLE items ADD COLUMN poster_source TEXT');
+  // Items opened before pages could be read properly get another try when next opened.
+  db.exec(`UPDATE items SET details_status = 'none', details_error = NULL
+           WHERE details_status != 'none' AND id NOT IN (SELECT item_id FROM item_images WHERE status = 'ok')`);
+}
 
 // A crash mid-fetch must not leave details stuck as pending forever.
 db.prepare(`UPDATE items SET details_status = 'none' WHERE details_status = 'pending'`).run();

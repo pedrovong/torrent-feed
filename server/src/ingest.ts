@@ -6,12 +6,13 @@ import { fetchSource, type SourceRow } from './sources/index.js';
 const polling = new Set<number>();
 const MAX_BACKOFF_MULT = 8;
 
-const selectExisting = db.prepare('SELECT id FROM items WHERE info_hash = ?');
+const selectExisting = db.prepare('SELECT id, source_id FROM items WHERE info_hash = ?');
 const insertItem = db.prepare(`
   INSERT INTO items (source_id, info_hash, title, category, tags_json, resolution, size_bytes, seeders, leechers,
                      published_at, magnet, torrent_url, origin, details_url, description_html, created_at)
   VALUES (@source_id, @info_hash, @title, @category, @tags_json, @resolution, @size_bytes, @seeders, @leechers,
           @published_at, @magnet, @torrent_url, @origin, @details_url, @description_html, @created_at)`);
+const insertExtraSource = db.prepare('INSERT OR IGNORE INTO item_extra_sources (item_id, source_id) VALUES (?, ?)');
 const updateItem = db.prepare(`
   UPDATE items SET seeders = @seeders, leechers = @leechers,
          size_bytes = COALESCE(size_bytes, @size_bytes),
@@ -45,9 +46,10 @@ export async function pollSource(id: number): Promise<PollResult> {
         if (exclude && exclude.test(it.title)) continue;
         seen++;
         const row = { ...it, source_id: src.id, tags_json: JSON.stringify(it.tags), created_at: now };
-        const existing = selectExisting.get(it.info_hash) as { id: number } | undefined;
+        const existing = selectExisting.get(it.info_hash) as { id: number; source_id: number } | undefined;
         if (existing) {
           updateItem.run({ ...row, id: existing.id });
+          if (existing.source_id !== src.id) insertExtraSource.run(existing.id, src.id);
         } else {
           newIds.push(Number(insertItem.run(row).lastInsertRowid));
         }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { api, type ItemDetail, type ServerSettings } from '../api';
 import { useItemActions } from '../actions';
 import { useToast } from '../components/Toast';
-import { ImageBlock, Section } from '../components/ui';
+import { ImageBlock, NsfwGate, Section } from '../components/ui';
 import { catColor, formatAge, formatSize, haptic } from '../lib';
 import { closeItem, type Screen } from '../nav';
 import { rememberFolder, useConfig } from '../store';
@@ -225,6 +225,12 @@ export function Detail({ id, screen }: { id: number; screen: Screen }) {
                 {item.description.map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
+                {item.details_status === 'ok' && (item.details_source || item.details_error) && (
+                  <p className="hint">
+                    {item.details_source ? `About this title, from ${item.details_source}. ` : ''}
+                    {item.details_error ? "The uploader's own page couldn't be loaded." : ''}
+                  </p>
+                )}
                 {item.details_url && (
                   <p style={{ marginTop: 10 }}>
                     <a href={item.details_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13 }}>
@@ -245,17 +251,22 @@ export function Detail({ id, screen }: { id: number; screen: Screen }) {
                 ) : undefined
               }
             >
-              {item.images.filter((i) => i.status !== 'failed').map((im) => <ImageBlock key={im.id} image={im} />)}
-              {item.images.length === 0 && item.details_status === 'ok' && <p className="hint" style={{ margin: '0 4px' }}>No images linked in this description.</p>}
-              {item.images.length > 0 && (
-                <div className="stack-gap">
-                  {item.images.map((im) => (
-                    <div className="mono green" key={im.id}>
-                      {im.source_url}
-                    </div>
-                  ))}
-                </div>
-              )}
+              <NsfwGate key={item.id} nsfw={item.nsfw} count={item.images.length}>
+                {item.images.filter((i) => i.status !== 'failed').map((im) => <ImageBlock key={im.id} image={im} />)}
+                {item.poster_source && item.images.some((i) => i.status === 'ok') && (
+                  <p className="hint" style={{ margin: '0 4px' }}>Poster from {item.poster_source}, not from the uploader.</p>
+                )}
+                {item.images.length === 0 && item.details_status === 'ok' && <p className="hint" style={{ margin: '0 4px' }}>No images linked in this description.</p>}
+                {item.images.length > 0 && (
+                  <div className="stack-gap">
+                    {item.images.map((im) => (
+                      <div className="mono green" key={im.id}>
+                        {im.source_url}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </NsfwGate>
             </Section>
           </>
         )}

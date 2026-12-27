@@ -16,11 +16,13 @@ export class ApiError extends Error {
   }
 }
 
-const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.seeders, i.leechers, i.published_at, i.state, s.name AS source_name`;
+// An item is NSFW when any source that lists it is marked NSFW, whichever one ingested it first.
+const NSFW_COLUMN = `(s.nsfw OR EXISTS (SELECT 1 FROM item_extra_sources x JOIN sources xs ON xs.id = x.source_id WHERE x.item_id = i.id AND xs.nsfw)) AS nsfw`;
+const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.seeders, i.leechers, i.published_at, i.state, s.name AS source_name, ${NSFW_COLUMN}`;
 
 function listRow(r: any) {
   const { tags_json, ...rest } = r;
-  return { ...rest, tags: JSON.parse(tags_json) as string[] };
+  return { ...rest, nsfw: !!r.nsfw, tags: JSON.parse(tags_json) as string[] };
 }
 
 function ftsQuery(q: string): string | null {
@@ -66,6 +68,7 @@ const sourceBody = z.object({
   detail_headers_json: z.string().nullable().optional(),
   include_regex: z.string().max(500).nullable().optional(),
   exclude_regex: z.string().max(500).nullable().optional(),
+  nsfw: z.boolean().optional(),
 });
 
 function checkJsonObject(v: string | null | undefined, field: string) {
@@ -88,7 +91,7 @@ function checkRegex(v: string | null | undefined, field: string) {
 }
 
 function sourceOut(s: SourceRow) {
-  return { ...s, enabled: !!s.enabled, next_due_at: s.enabled ? (s.last_attempt_at ? dueAt(s) : Date.now()) : null };
+  return { ...s, enabled: !!s.enabled, nsfw: !!s.nsfw, next_due_at: s.enabled ? (s.last_attempt_at ? dueAt(s) : Date.now()) : null };
 }
 
 export function registerRoutes(app: FastifyInstance) {
@@ -154,7 +157,7 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.get('/items/:id', async (req) => {
     const id = idParam((req.params as any).id);
-    const row = db.prepare(`SELECT i.*, s.name AS source_name FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`).get(id) as any;
+    const row = db.prepare(`SELECT i.*, s.name AS source_name, ${NSFW_COLUMN} FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`).get(id) as any;
     if (!row) throw new ApiError(404, 'not_found', 'Item not found');
 
     const stale = row.details_status === 'failed' && Date.now() - (row.details_fetched_at ?? 0) > 10 * 60_000;
@@ -180,6 +183,7 @@ export function registerRoutes(app: FastifyInstance) {
       published_at: row.published_at,
       state: row.state,
       source_name: row.source_name,
+      nsfw: !!row.nsfw,
       origin: row.origin,
       info_hash: row.info_hash.startsWith('x-') ? null : row.info_hash,
       magnet: row.magnet,
@@ -187,6 +191,8 @@ export function registerRoutes(app: FastifyInstance) {
       description: htmlToParagraphs(row.description_html),
       details_status: row.details_status,
       details_error: row.details_error,
+      details_source: row.details_source,
+      poster_source: row.poster_source,
       files,
       images,
     };
@@ -261,10 +267,10 @@ export function registerRoutes(app: FastifyInstance) {
     checkRegex(b.exclude_regex, 'exclude_regex');
     const r = db
       .prepare(
-        `INSERT INTO sources (name, url, type, category_default, enabled, interval_min, headers_json, detail_headers_json, include_regex, exclude_regex)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sources (name, url, type, category_default, enabled, interval_min, headers_json, detail_headers_json, include_regex, exclude_regex, nsfw)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(b.name, b.url, b.type ?? detectType(b.url), b.category_default ?? null, b.enabled === false ? 0 : 1, b.interval_min ?? 15, b.headers_json ?? null, b.detail_headers_json ?? null, b.include_regex ?? null, b.exclude_regex ?? null);
+      .run(b.name, b.url, b.type ?? detectType(b.url), b.category_default ?? null, b.enabled === false ? 0 : 1, b.interval_min ?? 15, b.headers_json ?? null, b.detail_headers_json ?? null, b.include_regex ?? null, b.exclude_regex ?? null, b.nsfw ? 1 : 0);
     const id = Number(r.lastInsertRowid);
     void pollSource(id);
     reply.code(201);

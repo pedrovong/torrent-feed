@@ -24,7 +24,7 @@ cd server && npm install && API_TOKEN=devtoken npm run dev
 cd web && npm install && npm run dev
 ```
 
-Open http://localhost:5173, go to **Menu → Settings**, and enter the API token. Then **Menu → Sources → Add** and paste a feed URL, e.g. your Knaben query:
+Open http://localhost:5173 and sign in with the API token. Then **Menu → Sources → Add** and paste a feed URL, e.g. your Knaben query:
 
 ```
 https://api.knaben.org/v2/browse?c=2000000%2C1001000&t=thepiratebay%2C1337x&o=date&d=desc&s=100&f=0&xxx&unsafe&dead&seen=604800
@@ -89,6 +89,15 @@ feed.example.com {
 
 Nothing else is needed: the API and web app share one origin, so there is no CORS setup. Failed token attempts are rate limited per IP (10/min), and `trustProxy` is on so the limiter sees the real client IP behind your proxy. **Do not expose port 8080 to the internet without HTTPS**: the token is a bearer token.
 
+### Passkeys
+
+Sign in once with the API token at your `https://` address and choose **Add a passkey** (or use Settings → Sign-in later). After that, any browser with access to that passkey signs in with Face ID, fingerprint or screen lock. Passkeys usually sync through iCloud Keychain, Google Password Manager and the like; for a device outside that sync, use the browser's "use a phone" QR option, then add a passkey there too.
+
+- A passkey only works on the address it was created on. If you change the hostname, sign in with the token and add a new one. Plain `http://` addresses (such as the NAS IP) can use only the token.
+- No proxy or environment settings are needed.
+- A passkey sign-in lasts 90 days from last use, in an HttpOnly cookie; the token is then removed from that browser. Signing out or removing a passkey in Settings ends it.
+- The API token keeps working and is the way back in if you lose your passkeys. Keep it somewhere safe.
+
 ### Configuration (env vars)
 
 | Var | Default | Notes |
@@ -106,23 +115,35 @@ Nothing else is needed: the API and web app share one origin, so there is no COR
 
 **Undo.** Hide is just a state flip. Undo after a send also calls Transmission `torrent-remove` (without deleting data) so the item really goes back to *new*.
 
+Where the details come from, checked against the live Knaben feed on 2026-12-27:
+
+| Origin | Description and images | File list |
+|---|---|---|
+| Nyaa | From its page (Markdown, inline images) | From its page |
+| Tokyo Toshokan | Submitter's comment and website, when given; the site has no images | From the `.torrent` |
+| YTS | Catalogue | From the `.torrent` |
+| The Pirate Bay, 1337x | Catalogue for TV and films; otherwise only Knaben's text, which just repeats the title and uploader | None |
+
+1337x and YTS pages were not reachable from the test machine, so if either loads for you, its own description is used.
+
+**Catalogue fallback.** When a page can't be read or has no image, the server works out the show or film from the title and asks [TVmaze](https://www.tvmaze.com) (TV, CC BY-SA) or Wikipedia (films, English) for a summary and poster. It needs an exact name match (and year, for films), so an unusual title gives nothing rather than the wrong poster. The app says when text or a poster came from a catalogue. Only titles that look like an episode or a dated film in the Movies category are sent; nothing else about you or the torrent is.
+
 ### Known limitation: bot-protected detail pages
 
-At build time, `knaben.xyz/*/description.php` answered with an anti-bot challenge (HTTP 403) and `1337x.to` was unreachable from the dev machine, so the **detail parsers are best-effort and untested against live pages** (they're covered by unit tests on representative HTML only). When a site blocks the server you'll see "Blocked by site bot protection" in the Description card with a Retry button and a link to open the page in your own browser. Options:
+`knaben.xyz/*/description.php` (used for Pirate Bay items) answers with an anti-bot challenge (HTTP 403), and the app does not try to get around it. Music, software and other items from there have only Knaben's short text, if any. Options:
 
-1. Per-source **Detail page headers** (Sources → edit feed): paste a JSON object like `{"Cookie": "cf_clearance=...", "User-Agent": "<same UA you used>"}` from a browser that already passed the challenge. These expire.
-2. Use a feed that includes descriptions (many RSS/Torznab indexers do); those need no page fetch and images are extracted straight from the description.
-3. Tune the selectors in `server/src/detailParser.ts` once you can see a real page.
+1. Per-source **Detail page headers** (Sources → edit feed): paste a JSON object like `{"Cookie": "...", "User-Agent": "<same UA you used>"}` from a browser that already passed the challenge. These expire, and are sent to every site that source links to.
+2. Use a feed that includes descriptions (many RSS/Torznab indexers do); images are extracted straight from the description.
 
 Everything else in the detail screen (stats, tags, info hash, magnet, download folder) works without the page fetch.
 
 ## API
 
-All under `/api`, `Authorization: Bearer <token>`, errors as `{error:{code,message}}`. See `server/src/routes.ts` for the authoritative list; it follows the handoff spec (`/items`, `/items/:id`, `/items/:id/download|hide|restore`, `/images/:id`, `/sources[...]`, `/ingest/poll`, `/status`, `/settings`, `/maintenance/prune`) plus `POST /sources/test` for testing an unsaved feed and `POST /items/:id/refresh-details`. `/status?since=<ms>` returns `new_since`, which drives the "N new" pill (no SSE needed).
+All under `/api`, `Authorization: Bearer <token>` (or a passkey session cookie plus an `x-torrent-feed` header on writes), errors as `{error:{code,message}}`. See `server/src/routes.ts` for the authoritative list; it follows the handoff spec (`/items`, `/items/:id`, `/items/:id/download|hide|restore`, `/images/:id`, `/sources[...]`, `/ingest/poll`, `/status`, `/settings`, `/maintenance/prune`) plus `POST /sources/test` for testing an unsaved feed and `POST /items/:id/refresh-details`. `/status?since=<ms>` returns `new_since`, which drives the "N new" pill (no SSE needed).
 
 ## Notes and deviations from the handoff
 
-- **Web, not native**: the token lives in `localStorage` (no Keychain in browsers), and haptics use `navigator.vibrate`, which works on Android but not iOS Safari.
+- **Web, not native**: the token, if used instead of a passkey, lives in `localStorage` (no Keychain in browsers), and haptics use `navigator.vibrate`, which works on Android but not iOS Safari.
 - **No tab bar**; navigation is the `⋯` menu and "‹ Today" back buttons, as specified. Routes are hash-based, so the browser/OS back gesture closes the detail.
 - **"Download to"** is a text field with your recent folders (Transmission's RPC can't list directories), defaulting to the folder in Settings.
 - **Feed window**: "Today" shows new + sent items from the last 7 days (matching your Knaben `seen=604800`). Hiding is permanent until Undo; pruning deletes items older than N days except ones you sent.

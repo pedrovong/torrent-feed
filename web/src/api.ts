@@ -14,6 +14,8 @@ export interface ListItem {
   published_at: number;
   state: ItemState;
   source_name: string;
+  /** True when any source listing this item is marked NSFW; don't load its images unprompted. */
+  nsfw: boolean;
 }
 export interface ItemsPage {
   items: ListItem[];
@@ -36,6 +38,9 @@ export interface ItemDetail extends ListItem {
   description: string[];
   details_status: 'none' | 'pending' | 'ok' | 'failed';
   details_error: string | null;
+  /** Set when the text or the poster comes from a catalogue rather than the source page. */
+  details_source: string | null;
+  poster_source: string | null;
   files: Array<{ path: string; size_bytes: number | null }>;
   images: ItemImage[];
 }
@@ -55,6 +60,7 @@ export interface Source {
   last_status: 'ok' | 'error' | null;
   last_error: string | null;
   item_count: number;
+  nsfw: boolean;
   next_due_at: number | null;
 }
 export interface PollResponse {
@@ -102,17 +108,23 @@ function baseUrl() {
   return getConfig().serverUrl.replace(/\/+$/, '');
 }
 
-function authHeaders(): Record<string, string> {
-  const { token } = getConfig();
-  return token ? { authorization: `Bearer ${token}` } : {};
+// The custom header marks requests as ours; the server requires it when signed in by cookie (CSRF guard).
+function authHeaders(token = getConfig().token): Record<string, string> {
+  return { 'x-torrent-feed': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) };
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+let unauthorized = () => {};
+/** Called when the server no longer accepts this device's token or session. */
+export function onUnauthorized(cb: () => void) {
+  unauthorized = cb;
+}
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal; token?: string } = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${baseUrl()}/api${path}`, {
       method: init.method ?? 'GET',
-      headers: { ...authHeaders(), ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { ...authHeaders(init.token), ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       signal: init.signal,
     });
@@ -124,6 +136,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const json = text ? safeParse(text) : null;
   if (!res.ok) {
     const err = json?.error;
+    if (res.status === 401 && init.token === undefined) unauthorized();
     throw new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? `Server returned ${res.status}`);
   }
   return json as T;
