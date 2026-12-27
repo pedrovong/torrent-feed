@@ -4,6 +4,16 @@ import ipaddr from 'ipaddr.js';
 import { Agent, fetch } from 'undici';
 import { ALLOW_PRIVATE_HOSTS } from './config.js';
 
+// Node gives each address of a site 250 ms to connect before giving up on it. From Australia, servers in
+// Europe often take longer, so sites with both an IPv4 and an IPv6 address could never be reached.
+net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
+
+/** Why a connection failed. When several addresses were tried, the reasons are in a list and the message is empty. */
+function connectError(e: Error): string {
+  const cause = e.cause as (Error & { errors?: Error[] }) | undefined;
+  return cause?.message || cause?.errors?.map((x) => x.message).join('; ') || e.message;
+}
+
 /** Anything but an ordinary public address, including private IPv4 addresses written as IPv6. */
 export function isPrivateIp(ip: string): boolean {
   try {
@@ -86,7 +96,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Pr
       headers: { 'user-agent': 'Mozilla/5.0 (compatible; TorrentFeed/0.1)', accept: '*/*', ...(opts.json === undefined ? {} : { 'content-type': 'application/json' }), ...lowerKeys(opts.headers), ...lowerKeys(extra) },
     }).catch((e: Error) => {
       // undici reports every connection problem as "fetch failed"; the cause says why.
-      throw new Error((e.cause as Error | undefined)?.message || e.message);
+      throw new Error(connectError(e));
     });
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       current = new URL(res.headers.get('location')!, url).toString();
