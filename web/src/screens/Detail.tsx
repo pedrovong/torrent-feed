@@ -225,6 +225,11 @@ export function Detail({ id, screen }: { id: number; screen: Screen }) {
                 {item.description.map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
+                {item.details_status === 'ok' && item.details_source && (
+                  <p className="hint">
+                    About this title, from {item.details_source}.{item.details_error ? " The uploader's own page couldn't be loaded." : ''}
+                  </p>
+                )}
                 {item.details_url && (
                   <p style={{ marginTop: 10 }}>
                     <a href={item.details_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13 }}>

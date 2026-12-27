@@ -187,6 +187,7 @@ export function registerRoutes(app: FastifyInstance) {
       description: htmlToParagraphs(row.description_html),
       details_status: row.details_status,
       details_error: row.details_error,
+      details_source: row.details_source,
       files,
       images,
     };

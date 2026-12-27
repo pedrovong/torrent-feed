@@ -3,12 +3,17 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { IMAGES_DIR } from './config.js';
 import { db } from './db.js';
-import { extractImageUrls, looksLikeBotChallenge, parseDetailPage, sanitizeDescription } from './detailParser.js';
+import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, sanitizeDescription, type ParsedDetails } from './detailParser.js';
 import { safeFetch } from './safeFetch.js';
 import { parseHeaders } from './sources/index.js';
+import type { Category } from './normalize.js';
+import { lookupTitle } from './titleInfo.js';
 
 interface ItemForDetails {
   id: number;
+  title: string;
+  category: Category;
+  details_source: string | null;
   details_url: string | null;
   description_html: string | null;
   detail_headers_json: string | null;
@@ -50,41 +55,64 @@ async function drain() {
   }
 }
 
+async function fetchDetailPage(url: string, headersJson: string | null): Promise<ParsedDetails> {
+  const res = await safeFetch(url, {
+    headers: { accept: 'text/html,application/xhtml+xml', ...parseHeaders(headersJson) },
+    maxBytes: 3 * 1024 * 1024,
+    acceptType: (t) => t === '' || t.includes('html') || t.includes('xml'),
+  }).catch((e: Error) => {
+    throw new Error(`Detail page fetch failed: ${e.message}`);
+  });
+  const html = res.body.toString('utf8');
+  if (looksLikeBotChallenge(res.status, html)) {
+    throw new Error(`Blocked by site bot protection (HTTP ${res.status}). Add cookies under the source's detail headers.`);
+  }
+  if (res.status >= 400) throw new Error(`Detail page returned HTTP ${res.status}`);
+  return parseDetailPage(html, res.url);
+}
+
 async function processItem(id: number) {
   const item = db
     .prepare(
-      `SELECT i.id, i.details_url, i.description_html, s.detail_headers_json
+      `SELECT i.id, i.title, i.category, i.details_source, i.details_url, i.description_html, s.detail_headers_json
        FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`,
     )
     .get(id) as ItemForDetails | undefined;
   if (!item) return;
 
-  let description = item.description_html ? sanitizeDescription(item.description_html) : null;
-  let imageUrls = item.description_html ? extractImageUrls(item.description_html, item.details_url ?? 'http://invalid.local/') : [];
-  let files: Array<{ path: string; size_bytes: number | null }> = [];
+  // A looked-up summary is stored in description_html too; only a feed's own description counts here.
+  const feedHtml = item.details_source ? null : item.description_html;
+  let description = feedHtml ? sanitizeDescription(feedHtml) : null;
+  let imageUrls = feedHtml ? extractImageUrls(feedHtml, item.details_url ?? 'http://invalid.local/') : [];
+  let files: ParsedDetails['files'] = [];
+  let source: string | null = null;
+  let pageError: Error | null = null;
 
-  if (item.details_url && !item.description_html) {
-    const res = await safeFetch(item.details_url, {
-      headers: { accept: 'text/html,application/xhtml+xml', ...parseHeaders(item.detail_headers_json) },
-      maxBytes: 3 * 1024 * 1024,
-      acceptType: (t) => t === '' || t.includes('html') || t.includes('xml'),
-    }).catch((e: Error) => {
-      throw new Error(`Detail page fetch failed: ${e.message}`);
-    });
-    const html = res.body.toString('utf8');
-    if (looksLikeBotChallenge(res.status, html)) {
-      throw new Error(`Blocked by site bot protection (HTTP ${res.status}). Add cookies under the source's detail headers.`);
+  if (item.details_url && !feedHtml) {
+    try {
+      const parsed = await fetchDetailPage(item.details_url, item.detail_headers_json);
+      description = parsed.description_html;
+      imageUrls = parsed.image_urls;
+      files = parsed.files;
+    } catch (e) {
+      pageError = e as Error;
     }
-    if (res.status >= 400) throw new Error(`Detail page returned HTTP ${res.status}`);
-    const parsed = parseDetailPage(html, res.url);
-    description = parsed.description_html;
-    imageUrls = parsed.image_urls;
-    files = parsed.files;
+  }
+
+  if (!htmlToParagraphs(description).length && !imageUrls.length) {
+    const info = await lookupTitle(item.title, item.category).catch(() => null);
+    if (info) {
+      description = info.description_html;
+      imageUrls = info.image_urls;
+      source = info.source;
+    } else if (pageError) throw pageError;
   }
 
   const tx = db.transaction(() => {
-    db.prepare(`UPDATE items SET description_html = ?, details_status = 'ok', details_error = NULL, details_fetched_at = ? WHERE id = ?`).run(
+    db.prepare(`UPDATE items SET description_html = ?, details_status = 'ok', details_error = ?, details_source = ?, details_fetched_at = ? WHERE id = ?`).run(
       description,
+      pageError?.message.slice(0, 300) ?? null,
+      source,
       Date.now(),
       id,
     );

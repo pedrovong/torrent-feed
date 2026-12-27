@@ -3,6 +3,7 @@ import { hashFromMagnet, mapCategory, parseSize, parseTags } from './normalize.j
 import { parseKnaben } from './sources/knaben.js';
 import { parseRss } from './sources/rss.js';
 import { htmlToParagraphs, parseDetailPage } from './detailParser.js';
+import { lookupTitle, parseRelease } from './titleInfo.js';
 import { isPrivateIp } from './safeFetch.js';
 
 describe('normalize', () => {
@@ -69,5 +70,39 @@ describe('ssrf guard', () => {
   });
   it.each(['8.8.8.8', '1.1.1.1', '2606:4700::1111'])('allows %s', (ip) => {
     expect(isPrivateIp(ip)).toBe(false);
+  });
+});
+
+describe('title lookup', () => {
+  it.each([
+    ['Some.Show.S02E05.1080p.WEB-DL', 'TV', { kind: 'tv', name: 'Some Show', season: 2, episode: 5 }],
+    ['[Grp] Some Show (2019) - 1x07 [720p]', 'Other', { kind: 'tv', name: 'Some Show', year: 2019, season: 1, episode: 7 }],
+    ['Some Show Season 3 Complete', 'TV', { kind: 'tv', name: 'Some Show', season: 3, episode: null }],
+    ['Blade.Runner.2049.2017.2160p.BluRay', 'Movies', { kind: 'movie', name: 'Blade Runner 2049', year: 2017 }],
+    ['Some Film (2024) [1080p]', 'Movies', { kind: 'movie', name: 'Some Film', year: 2024 }],
+  ] as const)('parses %s', (title, category, want) => {
+    expect(parseRelease(title, category)).toMatchObject(want);
+  });
+  it('does not guess for uncategorised or undated releases', () => {
+    expect(parseRelease('Some Private Video 2024 1080p', 'Other')).toBeNull();
+    expect(parseRelease('Some Film 1080p', 'Movies')).toBeNull();
+  });
+  it('uses the exact show, not a fuzzy neighbour', async () => {
+    const get = async (url: string) =>
+      url.includes('/search/')
+        ? [{ show: { id: 1, name: 'Exact Shows' } }, { show: { id: 2, name: 'Exact Show', summary: '<p>About</p>', image: { original: 'https://img.example/p.jpg' } } }]
+        : { name: 'Pilot', summary: '<p>Starts</p>' };
+    const info = await lookupTitle('Exact.Show.S01E01.720p', 'TV', get);
+    expect(info).toMatchObject({ source: 'TVmaze', image_urls: ['https://img.example/p.jpg'] });
+    expect(htmlToParagraphs(info!.description_html)).toEqual(['Pilot', 'Starts', 'About']);
+    expect(await lookupTitle('Exact.Sho.S01E01.720p', 'TV', get)).toBeNull();
+  });
+  it('rejects a same-named film from another year', async () => {
+    const get = async () => ({ query: { pages: [
+      { index: 1, title: 'Twin (1980 film)', description: '1980 film', extract: 'Old one.' },
+      { index: 2, title: 'Twin (2020 film)', description: '2020 film by X', extract: 'New one.', thumbnail: { source: 'https://img.example/t.jpg' } },
+    ] } });
+    expect(await lookupTitle('Twin 2020 1080p', 'Movies', get)).toMatchObject({ source: 'Wikipedia', description_html: '<p>New one.</p>' });
+    expect(await lookupTitle('Twin 1999 1080p', 'Movies', get)).toBeNull();
   });
 });

@@ -94,6 +94,11 @@ CREATE TRIGGER IF NOT EXISTS items_au AFTER UPDATE OF title, description_html ON
 END;
 `);
 
+// Where the description came from when it isn't the source page (e.g. "TVmaze").
+if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'details_source')) {
+  db.exec('ALTER TABLE items ADD COLUMN details_source TEXT');
+}
+
 // A crash mid-fetch must not leave details stuck as pending forever.
 db.prepare(`UPDATE items SET details_status = 'none' WHERE details_status = 'pending'`).run();
 
