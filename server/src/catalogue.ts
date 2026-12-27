@@ -6,6 +6,7 @@ import { db, IS_NSFW } from './db.js';
 import type { Category } from './normalize.js';
 import { safeFetch } from './safeFetch.js';
 import { sanitizeDescription } from './detailParser.js';
+import { findCinemetaFilm } from './cinemeta.js';
 import { RateLimited } from './wikimedia.js';
 import { alternateNames, cleanTitle, extractToHtml, findFilmPage, getJson, key, parseRelease, type GetJson, type Release } from './titleInfo.js';
 
@@ -65,7 +66,7 @@ export function itemTitle(r: any) {
     poster: art('poster'),
     backdrop: art('backdrop'),
     color: r.nsfw ? null : (r.color as string | null),
-    art_pending: r.title_status === 'none' && !r.nsfw,
+    art_pending: ['none', 'wikipedia'].includes(r.title_status) && !r.poster && !r.nsfw,
   };
 }
 
@@ -111,9 +112,19 @@ async function findShow(names: string[], year: number | null, get: GetJson): Pro
 
 export async function lookupEntry(t: Pick<TitleRow, 'kind' | 'query' | 'query_year'> & { alternates: string[] }, get: GetJson = (url) => getJson(url)): Promise<CatalogueEntry | null> {
   if (t.kind === 'movie') {
+    let down: unknown;
+    const cinemeta = (name: string) => findCinemetaFilm(name, t.query_year!, get).catch((e) => void (down = e));
+    const film = await cinemeta(t.query);
+    if (film) return film;
     const page = await findFilmPage(t.query, t.query_year!, get);
-    if (!page) return null;
+    if (!page) {
+      if (down) throw down; // not the same as "no such film"
+      return null;
+    }
     const name = String(page.title).replace(/\s*\([^)]*\)$/, '');
+    // Found under another name, so Cinemeta may know it after all. That also joins it to the film's other releases.
+    const renamed = key(name) !== key(t.query) && !down ? await cinemeta(name) : null;
+    if (renamed) return renamed;
     return { ref: `wikipedia:${page.pageid}`, name, year: t.query_year, source: 'Wikipedia', rating: null, genres: [], cast: [], summary: extractToHtml(String(page.extract)), poster_url: page.thumbnail?.source ?? null, backdrop_url: null };
   }
   const show = await findShow([t.query, ...t.alternates], t.query_year, get);
@@ -158,10 +169,12 @@ export async function mainColor(image: Buffer): Promise<string | null> {
   return `${Math.round((Math.atan2(top.y, top.x) * 180) / Math.PI + 360) % 360} ${Math.round((top.s / top.w) * 100)}`;
 }
 
-async function saveArt(titleId: number, kind: ArtKind, url: string | null): Promise<Buffer | null> {
+/** Null when there is no picture; `onError` hears about one that might load another time. */
+async function saveArt(titleId: number, kind: ArtKind, url: string | null, onError?: () => void): Promise<Buffer | null> {
   if (!url) return null;
   try {
     const res = await safeFetch(url, { timeoutMs: 20_000, maxBytes: 15 * 1024 * 1024, acceptType: (t) => t.startsWith('image/') && !t.includes('svg') });
+    if (res.status === 404) return null;
     if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
     const out = await sharp(res.body, { limitInputPixels: 50_000_000 })
       .rotate()
@@ -171,32 +184,54 @@ async function saveArt(titleId: number, kind: ArtKind, url: string | null): Prom
     fs.writeFileSync(artFile(titleId, kind), out);
     return out;
   } catch {
+    onError?.();
     return null;
   }
 }
 
-async function processTitle(t: TitleRow, urgent = false) {
-  const entry = await lookupEntry({ ...t, alternates: JSON.parse(t.alternates_json) }, (url) => getJson(url, { urgent }));
+/** Thrown when only Wikipedia is left to ask. Its films wait in a queue of their own, so its limit doesn't hold up the rest. */
+class NeedsWikipedia extends Error {}
+
+async function processTitle(t: TitleRow, { urgent = false, wikipedia = true } = {}) {
+  const get: GetJson = async (url) => {
+    if (!wikipedia && new URL(url).hostname === 'en.wikipedia.org') throw new NeedsWikipedia();
+    return getJson(url, { urgent });
+  };
+  const entry = await lookupEntry({ ...t, alternates: JSON.parse(t.alternates_json) }, get);
   if (!entry) {
     db.prepare(`UPDATE titles SET status = 'missing', fetched_at = ? WHERE id = ?`).run(Date.now(), t.id);
     return;
   }
-  const poster = await saveArt(t.id, 'poster', entry.poster_url);
+  let status: 'missing' | 'failed' | 'wikipedia' = 'missing';
+  const posterFrom = (url: string | null) => saveArt(t.id, 'poster', url, () => (status = 'failed'));
+  let poster = await posterFrom(entry.poster_url);
+  if (!poster && entry.source === 'Cinemeta') poster = await posterFrom(entry.poster_url!.replace('/medium/', '/small/')); // new films often have only this
+  if (!poster && entry.source === 'Cinemeta') {
+    const page = await findFilmPage(entry.name, entry.year!, get).catch((e) => void (status = e instanceof NeedsWikipedia || e instanceof RateLimited ? 'wikipedia' : 'failed'));
+    poster = await posterFrom(page?.thumbnail?.source ?? null);
+  }
   const backdrop = await saveArt(t.id, 'backdrop', entry.backdrop_url);
   const art = poster ?? backdrop;
   db.prepare(
-    `UPDATE titles SET status = ?, summary = ?, fetched_at = ?, ref = ?, name = ?, year = ?, source = ?, rating = ?, genres_json = ?, cast_json = ?, poster = ?, backdrop = ?, color = ? WHERE id = ?`,
-    // 'failed' brings it back later for the poster that wouldn't load.
-  ).run(entry.poster_url && !poster ? 'failed' : 'ok', entry.summary, Date.now(), entry.ref, entry.name, entry.year, entry.source, entry.rating, JSON.stringify(entry.genres), JSON.stringify(entry.cast), poster ? 1 : 0, backdrop ? 1 : 0, art ? await mainColor(art) : null, t.id);
+    `UPDATE titles SET status = ?, summary = ?, fetched_at = ?, ref = ?, name = ?, year = ?, source = ?, rating = ?, genres_json = ?, cast_json = ?, poster = MAX(poster, ?), backdrop = MAX(backdrop, ?), color = COALESCE(?, color) WHERE id = ?`,
+    // 'failed' and 'missing' bring it back later for its poster, within the hour or the week.
+  ).run(poster || !entry.poster_url ? 'ok' : status, entry.summary, Date.now(), entry.ref, entry.name, entry.year, entry.source, entry.rating, JSON.stringify(entry.genres), JSON.stringify(entry.cast), poster ? 1 : 0, backdrop ? 1 : 0, art ? await mainColor(art) : null, t.id);
 }
 
 // Titles that only NSFW items have are never looked up on their own; opening the item still does.
-const nextTitle = db.prepare(`
+const nextTitle = (due: string) =>
+  db.prepare(`
   SELECT t.id, t.kind, t.query, t.query_year, t.alternates_json, MAX(i.published_at) AS newest
   FROM titles t JOIN items i ON i.title_key = t.key
-  WHERE (t.status = 'none' OR (t.status = 'failed' AND t.fetched_at < @failedBefore) OR (t.status = 'missing' AND t.fetched_at < @missingBefore))
-    AND t.kind = @kind AND i.state != 'hidden' AND NOT ${IS_NSFW}
-  GROUP BY t.id ORDER BY t.status = 'none' DESC, newest DESC LIMIT 1`);
+  WHERE ${due} AND i.state != 'hidden' AND NOT ${IS_NSFW}
+  GROUP BY t.id ORDER BY t.status = 'none' DESC, t.poster, newest DESC LIMIT 1`);
+const lookupDue = `(t.status = 'none' OR (t.status = 'failed' AND t.fetched_at < @failedBefore) OR (t.status = 'missing' AND t.fetched_at < @missingBefore))`;
+const queues = {
+  tv: nextTitle(`t.kind = 'tv' AND ${lookupDue}`),
+  movie: nextTitle(`t.kind = 'movie' AND ${lookupDue}`),
+  wikipedia: nextTitle(`t.status = 'wikipedia' AND @failedBefore AND @missingBefore`),
+};
+type Queue = keyof typeof queues;
 
 const inFlight = new Map<string, Promise<void>>();
 const RETRY_OPENED_MS = 60_000;
@@ -211,7 +246,7 @@ export async function ensureTitle(titleKey: string | null): Promise<void> {
   if (!t || t.status === 'ok' || (t.status === 'missing' && age < RETRY_MISSING_MS) || (t.status === 'failed' && age < RETRY_OPENED_MS)) return;
   let job = inFlight.get(titleKey);
   if (!job) {
-    job = processTitle(t, true)
+    job = processTitle(t, { urgent: true })
       .catch((e) => {
         if (!(e instanceof RateLimited)) markFailed(t.id);
       })
@@ -223,43 +258,48 @@ export async function ensureTitle(titleKey: string | null): Promise<void> {
 
 const markFailed = (id: number) => db.prepare(`UPDATE titles SET status = 'failed', fetched_at = ? WHERE id = ?`).run(Date.now(), id);
 
-const running = new Set<TitleRow['kind']>();
+const setWikipedia = db.prepare(`UPDATE titles SET status = 'wikipedia' WHERE id = ?`);
+
+const running = new Set<Queue>();
 
 /** Look up everything still waiting, newest first. Safe to call at any time; only one run is active. */
 export function startCatalogue(): void {
   if (process.env.CATALOGUE === '0') return;
   if (!running.size) assignMissing();
-  // Separately, so slow film lookups don't hold up shows.
-  void work('tv');
-  void work('movie');
+  // Separately, so slow lookups don't hold up the others.
+  for (const queue of Object.keys(queues) as Queue[]) void work(queue);
 }
 
-async function work(kind: TitleRow['kind']): Promise<void> {
-  if (running.has(kind)) return;
-  running.add(kind);
+async function work(queue: Queue): Promise<void> {
+  if (running.has(queue)) return;
+  running.add(queue);
   try {
     let failures = 0;
     for (;;) {
       const now = Date.now();
-      const t = nextTitle.get({ kind, failedBefore: now - RETRY_FAILED_MS, missingBefore: now - RETRY_MISSING_MS }) as TitleRow | undefined;
+      const t = queues[queue].get({ failedBefore: now - RETRY_FAILED_MS, missingBefore: now - RETRY_MISSING_MS }) as TitleRow | undefined;
       if (!t) break;
       try {
-        await processTitle(t);
+        await processTitle(t, { wikipedia: queue !== 'movie' });
         failures = 0;
       } catch (e) {
-        // A refusal says nothing about this title: it stays first in line until we are let in again.
-        if (!(e instanceof RateLimited)) {
+        if (e instanceof NeedsWikipedia) {
+          setWikipedia.run(t.id);
+          failures = 0;
+        } else if (!(e instanceof RateLimited)) {
+          // A refusal says nothing about this title: it stays first in line until we are let in again.
           failures++;
           markFailed(t.id);
         }
       }
+      if (queue === 'movie') void work('wikipedia');
       // Ease off when a catalogue is refusing us or down, instead of failing the whole list in one go.
       await new Promise((r) => setTimeout(r, failures ? Math.min(5_000 * 2 ** failures, 120_000) : GAP_MS));
     }
   } catch {
     /* the database closed under us at shutdown */
   } finally {
-    running.delete(kind);
+    running.delete(queue);
   }
 }
 

@@ -147,12 +147,12 @@ CREATE TABLE IF NOT EXISTS titles (
   query TEXT NOT NULL,                         -- the name to look up
   query_year INTEGER,
   alternates_json TEXT NOT NULL DEFAULT '[]',
-  status TEXT NOT NULL DEFAULT 'none',         -- none | ok | missing | failed
+  status TEXT NOT NULL DEFAULT 'none',         -- none | wikipedia (still to ask there) | ok | missing | failed
   fetched_at INTEGER,
   ref TEXT,                                    -- catalogue id; two spellings of one show share it
   name TEXT,
   year INTEGER,
-  source TEXT,                                 -- TVmaze | Wikipedia
+  source TEXT,                                 -- TVmaze | Cinemeta | Wikipedia
   rating REAL,
   genres_json TEXT NOT NULL DEFAULT '[]',
   cast_json TEXT NOT NULL DEFAULT '[]',
@@ -173,6 +173,12 @@ if (!(db.pragma('table_info(titles)') as Array<{ name: string }>).some((c) => c.
   db.exec('ALTER TABLE titles ADD COLUMN summary TEXT'); // sanitized HTML
   // Look everything up again: for the summary, and because most films were given up on while Wikipedia was refusing us.
   db.exec(`UPDATE titles SET status = 'none'`);
+}
+
+// Films used to come from Wikipedia alone: look them up again, keeping what is shown until then.
+if ((db.pragma('user_version', { simple: true }) as number) < 1) {
+  db.exec(`UPDATE titles SET status = 'none' WHERE kind = 'movie'`);
+  db.pragma('user_version = 1');
 }
 
 // A crash mid-fetch must not leave details stuck as pending forever.
