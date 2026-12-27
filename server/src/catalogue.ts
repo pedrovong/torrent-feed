@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { IMAGES_DIR } from './config.js';
-import { db, IS_NSFW } from './db.js';
+import { db, IMAGES_BLOCKED, IS_NSFW } from './db.js';
 import type { Category } from './normalize.js';
 import { safeFetch } from './safeFetch.js';
 import { sanitizeDescription } from './detailParser.js';
@@ -223,7 +223,7 @@ const nextTitle = (due: string) =>
   db.prepare(`
   SELECT t.id, t.kind, t.query, t.query_year, t.alternates_json, MAX(i.published_at) AS newest
   FROM titles t JOIN items i ON i.title_key = t.key
-  WHERE ${due} AND i.state != 'hidden' AND NOT ${IS_NSFW}
+  WHERE ${due} AND i.state != 'hidden' AND NOT ${IS_NSFW} AND NOT ${IMAGES_BLOCKED}
   GROUP BY t.id ORDER BY t.status = 'none' DESC, t.poster, newest DESC LIMIT 1`);
 const lookupDue = `(t.status = 'none' OR (t.status = 'failed' AND t.fetched_at < @failedBefore) OR (t.status = 'missing' AND t.fetched_at < @missingBefore))`;
 const queues = {

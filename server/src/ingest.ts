@@ -1,7 +1,8 @@
 import { startFetchingAhead } from './ahead.js';
 import { db, getSetting } from './db.js';
 import { assignTitle, pruneTitles, startCatalogue } from './catalogue.js';
-import { removeImageFiles } from './details.js';
+import { removeBlockedImages, removeImageFiles } from './details.js';
+import { labelsBlock } from './imageRules.js';
 import { fileUnder, safeRegex, type Category } from './normalize.js';
 import { fetchSource, type SourceRow } from './sources/index.js';
 
@@ -11,9 +12,9 @@ const MAX_BACKOFF_MULT = 8;
 const selectExisting = db.prepare('SELECT i.id, i.source_id, i.category, i.feed_category, s.category_default FROM items i JOIN sources s ON s.id = i.source_id WHERE i.info_hash = ?');
 const insertItem = db.prepare(`
   INSERT INTO items (source_id, info_hash, title, category, feed_category, tags_json, resolution, size_bytes, seeders, leechers,
-                     published_at, magnet, torrent_url, origin, details_url, description_html, created_at)
+                     published_at, magnet, torrent_url, origin, details_url, description_html, images_blocked, created_at)
   VALUES (@source_id, @info_hash, @title, @category, @feed_category, @tags_json, @resolution, @size_bytes, @seeders, @leechers,
-          @published_at, @magnet, @torrent_url, @origin, @details_url, @description_html, @created_at)`);
+          @published_at, @magnet, @torrent_url, @origin, @details_url, @description_html, COALESCE(@images_blocked, 0), @created_at)`);
 // Keeps the record fresh while feeds still list the item; returns nothing to change when it wasn't pruned.
 const seenPruned = db.prepare('UPDATE pruned_items SET seen_at = ? WHERE info_hash = ?');
 const insertExtraSource = db.prepare('INSERT OR IGNORE INTO item_extra_sources (item_id, source_id) VALUES (?, ?)');
@@ -21,7 +22,8 @@ const updateItem = db.prepare(`
   UPDATE items SET seeders = @seeders, leechers = @leechers,
          size_bytes = COALESCE(size_bytes, @size_bytes),
          magnet = COALESCE(magnet, @magnet),
-         torrent_url = COALESCE(torrent_url, @torrent_url)
+         torrent_url = COALESCE(torrent_url, @torrent_url),
+         images_blocked = CASE WHEN @images_blocked IS NULL THEN images_blocked ELSE MAX(COALESCE(images_blocked, 0), @images_blocked) END
   WHERE id = @id`);
 
 // parsed_v = 0 has the title read again, since what counts as an episode or film depends on the category.
@@ -85,7 +87,7 @@ export async function pollSource(id: number): Promise<PollResult> {
         if (include && !include.test(it.title)) continue;
         if (exclude && exclude.test(it.title)) continue;
         seen++;
-        const row = { ...it, category: fileUnder(it.category, categoryDefault), feed_category: it.category, source_id: src.id, tags_json: JSON.stringify(it.tags), created_at: now };
+        const row = { ...it, category: fileUnder(it.category, categoryDefault), feed_category: it.category, source_id: src.id, tags_json: JSON.stringify(it.tags), images_blocked: labelsBlock(it.labels, it.category === 'NSFW' || categoryDefault === 'NSFW' || !!src.nsfw), created_at: now };
         const existing = selectExisting.get(it.info_hash) as Filed | undefined;
         if (existing) {
           updateItem.run({ ...row, id: existing.id });
@@ -137,10 +139,11 @@ export function startScheduler(): () => void {
     for (const r of rows) if (now >= dueAt(r)) void pollSource(r.id);
   };
   startCatalogue();
+  removeBlockedImages();
   const autoPrune = () => {
     if (getSetting('auto_prune') === '1') prune(Number(getSetting('prune_days')));
   };
-  const timers = [setInterval(tick, 30_000), setInterval(autoPrune, 6 * 3_600_000), setTimeout(tick, 2_000), setTimeout(autoPrune, 60_000)];
+  const timers = [setInterval(tick, 30_000), setInterval(autoPrune, 6 * 3_600_000), setInterval(removeBlockedImages, 3_600_000), setTimeout(tick, 2_000), setTimeout(autoPrune, 60_000)];
   const stopAhead = startFetchingAhead();
   return () => {
     stopAhead();

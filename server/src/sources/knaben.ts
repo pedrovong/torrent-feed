@@ -33,6 +33,7 @@ export function parseKnaben(json: unknown): NormalizedItem[] {
       info_hash: hash,
       title: h.title,
       category: mapCategory(h.category, h.title),
+      labels: h.category,
       tags,
       resolution,
       size_bytes: h.bytes ?? null,

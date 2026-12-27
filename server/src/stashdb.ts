@@ -1,5 +1,6 @@
 import { getSetting } from './db.js';
-import { DRAWN, type Performer } from './performers.js';
+import { isBlockedTitle } from './imageRules.js';
+import { type Performer } from './performers.js';
 import { safeFetch } from './safeFetch.js';
 import { key } from './titleInfo.js';
 
@@ -110,7 +111,7 @@ const DAY = 86_400_000;
 
 /** The scene itself if StashDB has it, otherwise the performers it names. A near miss gives nothing. */
 export async function findOnStash(title: string, search: Ask = ask): Promise<{ about: string; image_urls: string[] } | null> {
-  if (DRAWN.test(title)) return null;
+  if (isBlockedTitle(title)) return null;
   const { term, date, people, maybe } = parseScene(title);
   if (!key(term).includes(' ')) return null;
   const plain = key(term);

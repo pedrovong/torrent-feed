@@ -65,6 +65,8 @@ export interface ItemDetail extends ListItem {
   description: string[];
   details_status: 'none' | 'pending' | 'ok' | 'failed';
   details_error: string | null;
+  /** Drawn adult work and anything that suggests a minor: the server keeps no images of these. */
+  images_blocked: boolean;
   /** Set when the text or the poster comes from a catalogue rather than the source page. */
   details_source: string | null;
   poster_source: string | null;

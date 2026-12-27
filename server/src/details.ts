@@ -2,15 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { IMAGES_DIR } from './config.js';
-import { db, IS_NSFW } from './db.js';
+import { db, IMAGES_BLOCKED, IMAGES_SURELY_BLOCKED, IS_NSFW } from './db.js';
 import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, pictureLinks, pictureOnPage, sanitizeDescription, saysMoreThanTitle, type ParsedDetails } from './detailParser.js';
+import { textBlocks } from './imageRules.js';
 import { safeFetch } from './safeFetch.js';
 import { findPerformers } from './performers.js';
 import { findOnStash, stashConfigured } from './stashdb.js';
 import { fetchPirateBay, pirateBayId } from './pirateBay.js';
 import { detailHeaderSites, parseHeaders } from './sources/index.js';
 import type { Category } from './normalize.js';
-import { ensureTitle } from './catalogue.js';
+import { artFile, ensureTitle } from './catalogue.js';
 import { lookupEpisode } from './titleInfo.js';
 import { filesFromTorrent } from './torrentFile.js';
 
@@ -28,6 +29,7 @@ interface ItemForDetails {
   detail_headers_sites: string | null;
   source_url: string;
   nsfw: number;
+  blocked: number; // no images, whatever the source
   poster_source: string | null;
 }
 
@@ -123,12 +125,12 @@ async function processItem(id: number) {
   const item = db
     .prepare(
       `SELECT i.id, i.info_hash, i.title_key, i.title, i.category, i.poster_source, i.details_source, i.details_url, i.torrent_url, i.description_html,
-              s.detail_headers_json, s.detail_headers_sites, s.url AS source_url, ${IS_NSFW} AS nsfw
+              s.detail_headers_json, s.detail_headers_sites, s.url AS source_url, ${IS_NSFW} AS nsfw, ${IMAGES_BLOCKED} AS blocked
        FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`,
     )
     .get(id) as ItemForDetails | undefined;
   if (!item) return;
-  const titleReady = ensureTitle(item.title_key).catch(() => {});
+  const titleReady = item.blocked ? null : ensureTitle(item.title_key).catch(() => {});
 
   // A looked-up summary is stored in description_html too; only a feed's own description counts here.
   const feedHtml = item.details_source ? null : item.description_html;
@@ -154,12 +156,6 @@ async function processItem(id: number) {
     }
   }
 
-  // Many uploaders link to an image host's pages instead of the images.
-  if (!imageUrls.length) {
-    const found = await Promise.all(pictureLinks(description).slice(0, MAX_PICTURE_PAGES).map(findPicture));
-    imageUrls = found.filter((u) => u !== null);
-  }
-
   // No saved headers here: the .torrent is often on a different site from the cookies.
   if (!files.length && item.torrent_url) {
     files = await safeFetch(item.torrent_url, { maxBytes: 5 * 1024 * 1024 })
@@ -167,8 +163,23 @@ async function processItem(id: number) {
       .catch(() => []);
   }
 
+  if (item.nsfw && !item.blocked && textBlocks([htmlToParagraphs(description).join('\n'), ...files.map((f) => f.path)].join('\n'))) {
+    db.prepare('UPDATE items SET images_blocked = 1 WHERE id = ?').run(id);
+    item.blocked = 1;
+  }
+  if (item.blocked) {
+    imageUrls = [];
+    deleteImages(`item_id = ${item.id}`);
+  }
+
+  // Many uploaders link to an image host's pages instead of the images.
+  if (!imageUrls.length && !item.blocked) {
+    const found = await Promise.all(pictureLinks(description).slice(0, MAX_PICTURE_PAGES).map(findPicture));
+    imageUrls = found.filter((u) => u !== null);
+  }
+
   const hasText = saysMoreThanTitle(description, item.title);
-  if (!hasText || !imageUrls.length) {
+  if (!item.blocked && (!hasText || !imageUrls.length)) {
     const info = await lookupEpisode(item.title, item.category).catch(() => null);
     if (info && !hasText && info.description_html) {
       description = info.description_html;
@@ -221,7 +232,7 @@ async function processItem(id: number) {
   }
 
   // The title alone can be enough to find an image, so this runs even when the uploader's page was refused.
-  if (item.nsfw) await findNsfwImages(item);
+  if (item.nsfw && !item.blocked) await findNsfwImages(item);
   if (nothing && !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id)) throw pageError;
 
   // Last, because the app polls until the item leaves 'pending' and would miss images that arrive later.
@@ -288,6 +299,25 @@ async function cacheImage(imageId: number, url: string) {
   } catch {
     db.prepare(`UPDATE item_images SET status = 'failed' WHERE id = ?`).run(imageId);
   }
+}
+
+function deleteImages(where: string) {
+  removeImageFiles(db.prepare(`DELETE FROM item_images WHERE ${where} RETURNING local_path`).all() as Array<{ local_path: string | null }>);
+}
+
+/** Deletes images saved for items that must not have any, by an earlier version or before the item was recognised. */
+export function removeBlockedImages(): void {
+  // Items from before labels were kept get some hours in which a feed can list them again.
+  const which = process.uptime() > 6 * 3600 ? IMAGES_BLOCKED : IMAGES_SURELY_BLOCKED;
+  deleteImages(`item_id IN (SELECT i.id FROM items i WHERE EXISTS (SELECT 1 FROM item_images m WHERE m.item_id = i.id) AND ${which})`);
+  // Artwork of a show or film goes when only such items use it.
+  const art = db
+    .prepare(
+      `UPDATE titles SET poster = 0, backdrop = 0, color = NULL WHERE (poster OR backdrop) AND EXISTS (SELECT 1 FROM items i WHERE i.title_key = titles.key)
+       AND NOT EXISTS (SELECT 1 FROM items i WHERE i.title_key = titles.key AND NOT ${which}) RETURNING id`,
+    )
+    .all() as Array<{ id: number }>;
+  for (const { id } of art) for (const kind of ['poster', 'backdrop'] as const) fs.rmSync(artFile(id, kind), { force: true });
 }
 
 export function removeImageFiles(imageRows: Array<{ local_path: string | null }>) {

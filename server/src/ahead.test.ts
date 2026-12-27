@@ -26,7 +26,7 @@ const DAY = 86_400_000;
 const source = db.prepare(`INSERT INTO sources (name, url) VALUES ('Feed', 'http://feed.test/')`).run().lastInsertRowid;
 let n = 0;
 const add = (title: string, category: string, { age = 0, state = 'new', url = 'http://page.test/x' } = {}) =>
-  db.prepare(`INSERT INTO items (source_id, title, info_hash, category, details_url, state, published_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`).run(source, title, String(n++).padStart(40, '0'), category, url, state, Date.now() - age * DAY);
+  db.prepare(`INSERT INTO items (source_id, title, info_hash, category, details_url, state, images_blocked, published_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)`).run(source, title, String(n++).padStart(40, '0'), category, url, state, Date.now() - age * DAY);
 const fetched = () => db.prepare(`SELECT title FROM items WHERE details_status != 'none' ORDER BY title`).pluck().all();
 
 it("goes through the feed's items newest first, but leaves drawn adult work, hidden and old ones alone", async () => {

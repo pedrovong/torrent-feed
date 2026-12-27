@@ -60,6 +60,7 @@ export function parseRss(xml: string): NormalizedItem[] {
     out.push({
       info_hash: hash ?? fallbackHash(title, size),
       title,
+      labels: categories.join(' / '),
       category: mapped.find((c) => c === 'NSFW') ?? mapped.find((c) => c !== 'Other') ?? mapCategory(null, title),
       tags,
       resolution,

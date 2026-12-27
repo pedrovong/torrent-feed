@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
+import { imageRule } from './imageRules.js';
 
 export const db = new Database(path.join(DATA_DIR, 'torrent-feed.db'));
 db.pragma('journal_mode = WAL');
@@ -134,9 +135,25 @@ if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.n
   db.exec('ALTER TABLE items ADD COLUMN feed_category TEXT');
 }
 
+// 1 when a feed's label or the uploader's text rules images out (imageRules.ts). NULL for items stored
+// before this column existed, until a feed lists them again with a label.
+if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'images_blocked')) {
+  db.exec('ALTER TABLE items ADD COLUMN images_blocked INTEGER');
+}
+db.function('image_rule', { deterministic: true }, (title, url, tags) => imageRule(String(title), url as string | null, String(tags ?? '')));
+
 /** SQL for whether item `i` is NSFW: by its category, or because any source that lists it is marked so. */
 export const IS_NSFW = `(i.category = 'NSFW' OR EXISTS (SELECT 1 FROM sources ns WHERE ns.nsfw
   AND (ns.id = i.source_id OR ns.id IN (SELECT source_id FROM item_extra_sources WHERE item_id = i.id))))`;
+
+// The Pirate Bay doesn't label drawn work apart, so a missing label says nothing there.
+const LABEL_UNKNOWN = `(i.images_blocked IS NULL AND COALESCE(i.details_url, '') NOT LIKE '%thepiratebay%')`;
+const blocked = (unknown: string) => `(CASE image_rule(i.title, i.details_url, i.tags_json) WHEN 2 THEN 1 WHEN 1 THEN ${IS_NSFW}
+  ELSE COALESCE(i.images_blocked, 0) = 1 OR (${unknown} AND ${IS_NSFW}) END)`;
+/** SQL for whether item `i` must never have images: drawn adult work and anything that suggests a minor. */
+export const IMAGES_BLOCKED = blocked(LABEL_UNKNOWN);
+/** The same, without items whose label isn't known yet. */
+export const IMAGES_SURELY_BLOCKED = blocked('0');
 
 // One row per show or film, shared by all its releases. Filled in the background by catalogue.ts.
 db.exec(`

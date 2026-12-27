@@ -18,6 +18,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-28: Drawn adult work, and adult items that suggest someone under 18, never get images, however they are opened; images saved earlier are deleted.
 - 2026-12-28: Descriptions and images are fetched in the background for everything in the feed's 7 days, NSFW videos included, instead of when an item is opened. Opened items no longer wait behind background ones.
 - 2026-12-28: Pull down on Today refreshes the feeds again. The 2026-10-03 freeze is avoided by claiming the touch before iOS scrolls and moving only an indicator, not the page. Tested with touch input in Chromium; awaiting an iPhone check.
 - 2026-12-28: Pressing the current tab (Feed twice from elsewhere) goes back to the top.
