@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@fastify/compress": "^9.4.3",
-    "@fastify/static": "^10.1.12",
+    "@fastify/static": "^11.0.0",
     "@simplewebauthn/server": "^13.3.3",
     "better-sqlite3": "^12.11.1",
     "cheerio": "^1.2.0",
