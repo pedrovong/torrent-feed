@@ -107,6 +107,15 @@ END;
 const sourceColumns = db.pragma('table_info(sources)') as Array<{ name: string }>;
 if (!sourceColumns.some((c) => c.name === 'nsfw')) db.exec('ALTER TABLE sources ADD COLUMN nsfw INTEGER NOT NULL DEFAULT 0');
 
+// Which catalogue the text or the poster came from when it wasn't the source page (e.g. "TVmaze").
+if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'details_source')) {
+  db.exec('ALTER TABLE items ADD COLUMN details_source TEXT');
+  db.exec('ALTER TABLE items ADD COLUMN poster_source TEXT');
+  // Items opened before pages could be read properly get another try when next opened.
+  db.exec(`UPDATE items SET details_status = 'none', details_error = NULL
+           WHERE details_status != 'none' AND id NOT IN (SELECT item_id FROM item_images WHERE status = 'ok')`);
+}
+
 // A crash mid-fetch must not leave details stuck as pending forever.
 db.prepare(`UPDATE items SET details_status = 'none' WHERE details_status = 'pending'`).run();
 

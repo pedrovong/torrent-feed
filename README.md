@@ -115,13 +115,25 @@ Sign in once with the API token at your `https://` address and choose **Add a pa
 
 **Undo.** Hide is just a state flip. Undo after a send also calls Transmission `torrent-remove` (without deleting data) so the item really goes back to *new*.
 
+Where the details come from, checked against the live Knaben feed on 2026-12-27:
+
+| Origin | Description and images | File list |
+|---|---|---|
+| Nyaa | From its page (Markdown, inline images) | From its page |
+| Tokyo Toshokan | Submitter's comment and website, when given; the site has no images | From the `.torrent` |
+| YTS | Catalogue | From the `.torrent` |
+| The Pirate Bay, 1337x | Catalogue for TV and films; otherwise only Knaben's text, which just repeats the title and uploader | None |
+
+1337x and YTS pages were not reachable from the test machine, so if either loads for you, its own description is used.
+
+**Catalogue fallback.** When a page can't be read or has no image, the server works out the show or film from the title and asks [TVmaze](https://www.tvmaze.com) (TV, CC BY-SA) or Wikipedia (films, English) for a summary and poster. It needs an exact name match (and year, for films), so an unusual title gives nothing rather than the wrong poster. The app says when text or a poster came from a catalogue. Only titles that look like an episode or a dated film in the Movies category are sent; nothing else about you or the torrent is.
+
 ### Known limitation: bot-protected detail pages
 
-At build time, `knaben.xyz/*/description.php` answered with an anti-bot challenge (HTTP 403) and `1337x.to` was unreachable from the dev machine, so the **detail parsers are best-effort and untested against live pages** (they're covered by unit tests on representative HTML only). When a site blocks the server you'll see "Blocked by site bot protection" in the Description card with a Retry button and a link to open the page in your own browser. Options:
+`knaben.xyz/*/description.php` (used for Pirate Bay items) answers with an anti-bot challenge (HTTP 403), and the app does not try to get around it. Music, software and other items from there have only Knaben's short text, if any. Options:
 
-1. Per-source **Detail page headers** (Sources → edit feed): paste a JSON object like `{"Cookie": "cf_clearance=...", "User-Agent": "<same UA you used>"}` from a browser that already passed the challenge. These expire.
-2. Use a feed that includes descriptions (many RSS/Torznab indexers do); those need no page fetch and images are extracted straight from the description.
-3. Tune the selectors in `server/src/detailParser.ts` once you can see a real page.
+1. Per-source **Detail page headers** (Sources → edit feed): paste a JSON object like `{"Cookie": "...", "User-Agent": "<same UA you used>"}` from a browser that already passed the challenge. These expire, and are sent to every site that source links to.
+2. Use a feed that includes descriptions (many RSS/Torznab indexers do); images are extracted straight from the description.
 
 Everything else in the detail screen (stats, tags, info hash, magnet, download folder) works without the page fetch.
 

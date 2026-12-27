@@ -20,11 +20,10 @@ Self-hosted PWA + backend for triaging torrent feeds with swipe gestures and sen
 - Deployed to TrueNAS SCALE 25.10.7 as a custom app from `deploy/truenas-app.yaml`; auto-deploys on push to main (GitHub Actions → public GHCR image → watchtower). Confirmed working. Repo is public.
 - Added since: Refresh feeds menu item (replaced pull-to-refresh, which froze on Edge/iOS), sort picker + asc/desc on Today (category chips removed), iOS width fix. Checked on iPhone 15 Pro in Edge.
 - Not verified: PWA install over HTTPS, docker-compose.yml, reverse proxy.
-- Next up (see BACKLOG.md): detail page 403 (description/images).
 
 ## Known issues and gotchas
 - **Passkeys** are bound to the origin they were registered on (stored per passkey, taken from the browser's `Origin` header, so no public-URL setting). Changing hostname means re-adding them with the API token. Challenges are HMAC-signed, not stored. Never report bearer-token validity from the public `/auth/*` routes: it would bypass the guess limit. `@simplewebauthn/*` stays on `^13` (v14 needs Node 22).
-- **Detail pages are bot-protected**: `knaben.xyz/*/description.php` returns 403 (anti-bot challenge) to the server; `1337x.to` timed out from the dev machine. Detail parsers are only unit-tested on sample HTML. The UI shows the failure with Retry; workaround is per-source "Detail page headers" (cookies + UA). Knaben API itself has no description/images/files.
+- **Detail pages**: Nyaa and Tokyo Toshokan pages load and are parsed (Nyaa's description is raw Markdown, needs `marked`). `knaben.xyz/*/description.php` (Pirate Bay items) returns 403 to bots on purpose; don't try to bypass it. `src/titleInfo.ts` fills gaps from TVmaze/Wikipedia by exact title, `src/torrentFile.ts` reads file lists from `.torrent` links. Wikipedia rate-limits shared cloud IPs (429).
 - Dependency pins exist for Node 20.17 compatibility: `better-sqlite3@^12` (v13 segfaults), `@fastify/static@^8` and no `sanitize-html` (newer ones need `require(esm)`; sanitizing is done with cheerio in `detailParser.ts`), `vitest@^3`. If npm complains about rolldown/native bindings, delete node_modules and package-lock.json and reinstall.
 - Docker named volumes inherit the image's `/data` ownership (uid 1000); with `user: 568:568` use a host path owned by 568 (TrueNAS datasets are fine).
 - On Windows Git Bash, prefix docker commands with `MSYS_NO_PATHCONV=1` when passing container paths.
