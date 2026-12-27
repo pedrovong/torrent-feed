@@ -18,6 +18,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-28: NSFW images: performers are found anywhere in a title (after a site name, a year or other words), and screenshots that the uploader only links to (image host pages) are shown.
 - 2026-12-27: NSFW images are also looked up when the uploader's page is blocked (1337x); before, a blocked page ended the visit.
 - 2026-12-27: Sites with both an IPv4 and an IPv6 address that take over 250 ms to answer (StashDB, seen from Australia) can be reached; before, every connection ended in "fetch failed".
 - 2026-12-27: Adult videos show their performers' photos (StashDB scene covers and performers with a key in Settings; otherwise Wikidata, well-known names only) when the uploader has no images. NSFW images show as soon as an item is opened, never on cards.

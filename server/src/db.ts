@@ -182,12 +182,17 @@ if ((db.pragma('user_version', { simple: true }) as number) < 1) {
 }
 /** After a new source of images: NSFW items without one, or with only a performer's photo, are read again when next opened. */
 export function rereadNsfw(): void {
-  db.exec(`UPDATE items AS i SET details_status = 'none' WHERE details_status = 'ok' AND ${IS_NSFW}
+  db.exec(`UPDATE items AS i SET details_status = 'none' WHERE details_status IN ('ok', 'failed') AND ${IS_NSFW}
            AND (i.poster_source IS NOT NULL OR NOT EXISTS (SELECT 1 FROM item_images m WHERE m.item_id = i.id AND m.status = 'ok'))`);
 }
 if ((db.pragma('user_version', { simple: true }) as number) < 2) {
   rereadNsfw();
   db.pragma('user_version = 2');
+}
+// More names are recognised in titles, and pictures behind links are found.
+if ((db.pragma('user_version', { simple: true }) as number) < 3) {
+  rereadNsfw();
+  db.pragma('user_version = 3');
 }
 
 // A crash mid-fetch must not leave details stuck as pending forever.
