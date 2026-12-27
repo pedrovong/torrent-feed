@@ -1,6 +1,7 @@
 import { getConfig } from './store';
 
-export type Category = 'TV' | 'Anime' | 'Movies' | 'Music' | 'Linux' | 'NSFW' | 'Other';
+export const CATEGORIES = ['TV', 'Anime', 'Movies', 'Music', 'Linux', 'NSFW', 'Other'] as const;
+export type Category = (typeof CATEGORIES)[number];
 export type ItemState = 'new' | 'sent' | 'hidden';
 
 export interface ListItem {

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, type Category, type ServerSettings, type Source, type Status, type TestResult } from '../api';
+import { api, CATEGORIES, type Category, type ServerSettings, type Source, type Status, type TestResult } from '../api';
 import { Icon } from '../components/Icon';
 import { Section, Switch, PageHeader } from '../components/ui';
 import { useToast } from '../components/Toast';
@@ -160,7 +160,6 @@ export function Sources() {
 
 // ---- feed editor ------------------------------------------------------------
 
-const CATEGORIES: Array<Category | ''> = ['', 'TV', 'Anime', 'Movies', 'Music', 'Linux', 'NSFW', 'Other'];
 
 function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
@@ -265,7 +264,7 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
           <label className="list-row">
             <span className="primary">Default category</span>
             <select className="field-input" style={{ flex: 'none' }} value={f.category_default} onChange={(e) => set('category_default', e.target.value as Category | '')}>
-              {CATEGORIES.map((c) => (
+              {(['', ...CATEGORIES] as const).map((c) => (
                 <option key={c} value={c}>
                   {c || 'Auto'}
                 </option>

@@ -99,6 +99,15 @@ describe('default category', () => {
     expect(cats()).toEqual(['Other', 'TV', 'NSFW']);
   });
 
+  it('filters the list and the new count by category', async () => {
+    const titles = async (query: string) => (await app.inject(`/items?${query}`)).json().items.map((i: any) => i.title);
+    const count = async (query: string) => (await app.inject(`/status?since=1${query}`)).json().new_since;
+    expect(await titles('category=TV')).toEqual(['Item d']);
+    expect(await titles('category=Linux')).toEqual([]);
+    expect(await titles('category=')).toHaveLength(5);
+    expect([await count('&category=TV'), await count('&category=Linux'), await count('&category=')]).toEqual([1, 0, 5]);
+  });
+
   it('puts the whole feed under NSFW, hides its previews, and can be undone', async () => {
     const nsfw = async (h: string) => (await app.inject(`/items/${item(h).id}`)).json().nsfw;
     expect([await nsfw(C), await nsfw(E)]).toEqual([false, true]);

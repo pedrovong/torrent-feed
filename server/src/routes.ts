@@ -413,9 +413,9 @@ export function registerRoutes(app: FastifyInstance) {
 
   // ---- status / settings / maintenance -------------------------------------
   app.get('/status', async (req) => {
-    const { since } = z.object({ since: z.coerce.number().optional() }).parse(req.query);
+    const { since, category } = z.object({ since: z.coerce.number().optional(), category: z.string().optional() }).parse(req.query);
     const newSince = since
-      ? (db.prepare(`SELECT COUNT(*) AS n FROM items WHERE created_at > ? AND state = 'new' AND published_at >= ?`).get(since, Date.now() - FEED_DAYS * 86_400_000) as { n: number }).n
+      ? (db.prepare(`SELECT COUNT(*) AS n FROM items WHERE created_at > ? AND state = 'new' AND published_at >= ?${category ? ' AND category = ?' : ''}`).get(since, Date.now() - FEED_DAYS * 86_400_000, ...(category ? [category] : [])) as { n: number }).n
       : 0;
     const totals = db.prepare('SELECT COUNT(*) AS n, MAX(created_at) AS newest FROM items').get() as { n: number; newest: number | null };
     const srcs = db.prepare('SELECT enabled, last_status, interval_min FROM sources').all() as any[];
