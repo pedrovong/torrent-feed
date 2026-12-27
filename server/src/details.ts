@@ -5,6 +5,7 @@ import { IMAGES_DIR } from './config.js';
 import { db } from './db.js';
 import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, sanitizeDescription, saysMoreThanTitle, type ParsedDetails } from './detailParser.js';
 import { safeFetch } from './safeFetch.js';
+import { fetchPirateBay, pirateBayId } from './pirateBay.js';
 import { parseHeaders } from './sources/index.js';
 import type { Category } from './normalize.js';
 import { lookupTitle } from './titleInfo.js';
@@ -13,6 +14,7 @@ import { filesFromTorrent } from './torrentFile.js';
 interface ItemForDetails {
   id: number;
   title: string;
+  info_hash: string;
   category: Category;
   details_source: string | null;
   details_url: string | null;
@@ -77,7 +79,7 @@ async function fetchDetailPage(url: string, headersJson: string | null): Promise
 async function processItem(id: number) {
   const item = db
     .prepare(
-      `SELECT i.id, i.title, i.category, i.details_source, i.details_url, i.torrent_url, i.description_html, s.detail_headers_json
+      `SELECT i.id, i.info_hash, i.title, i.category, i.details_source, i.details_url, i.torrent_url, i.description_html, s.detail_headers_json
        FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`,
     )
     .get(id) as ItemForDetails | undefined;
@@ -96,7 +98,9 @@ async function processItem(id: number) {
   const thin = !imageUrls.length && htmlToParagraphs(description).join('').length < THIN_CHARS;
   if (item.details_url && thin) {
     try {
-      const parsed = await fetchDetailPage(item.details_url, item.detail_headers_json);
+      const tpbId = pirateBayId(item.details_url);
+      const parsed = tpbId ? await fetchPirateBay(tpbId, item.info_hash) : { ...(await fetchDetailPage(item.details_url, item.detail_headers_json)), error: null };
+      pageError = parsed.error;
       description = parsed.description_html ?? description;
       imageUrls = parsed.image_urls;
       files = parsed.files;

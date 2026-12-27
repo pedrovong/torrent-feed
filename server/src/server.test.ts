@@ -4,6 +4,7 @@ import { parseKnaben } from './sources/knaben.js';
 import { parseRss } from './sources/rss.js';
 import { htmlToParagraphs, parseDetailPage, saysMoreThanTitle } from './detailParser.js';
 import { lookupTitle, parseRelease } from './titleInfo.js';
+import { fetchPirateBay, pirateBayId, pirateBayTextToHtml } from './pirateBay.js';
 import { filesFromTorrent } from './torrentFile.js';
 import { isPrivateIp } from './safeFetch.js';
 
@@ -87,6 +88,39 @@ describe('real page layouts', () => {
   it('uses the guid as the page when an RSS link is the .torrent', () => {
     const [it] = parseRss('<rss><channel><item><title>A</title><link>https://n.example/download/1.torrent</link><guid>https://n.example/view/1</guid></item></channel></rss>');
     expect(it).toMatchObject({ torrent_url: 'https://n.example/download/1.torrent', details_url: 'https://n.example/view/1' });
+  });
+});
+
+describe('pirate bay', () => {
+  const hash = 'ab'.repeat(20);
+  const missing = { id: 0, name: 'Torrent does not exsist.', descr: 'Torrent does not exsist.', info_hash: '0'.repeat(40) };
+  const get = (t: unknown, f: unknown) => async (url: string) => (url.includes('/t.php') ? t : f);
+  it('recognises only Pirate Bay item pages', () => {
+    expect(pirateBayId('https://knaben.xyz/thepiratebay/description.php?id=85466836')).toBe('85466836');
+    expect(pirateBayId('https://thepiratebay.org/description.php?id=1')).toBe('1');
+    for (const u of [null, 'https://knaben.xyz/other/description.php?id=1', 'https://notknaben.xyz/thepiratebay/description.php?id=1', 'https://knaben.xyz/thepiratebay/description.php?id=1%26x'])
+      expect(pirateBayId(u)).toBeNull();
+  });
+  it('reads the description, image links and files', async () => {
+    const d = await fetchPirateBay('5', hash, get({ id: 5, info_hash: hash.toUpperCase(), descr: 'Title\r\n\r\nAbout <b> & more\r\n[img]https://img.example/a.jpg[/img]' }, [{ name: ['a.iso'], size: [7] }, { name: { 0: 'b.txt' }, size: { 0: 2 } }]));
+    expect(d.error).toBeNull();
+    expect(htmlToParagraphs(d.description_html)).toEqual(['Title', 'About <b> & more\nhttps://img.example/a.jpg']);
+    expect(d.image_urls).toEqual(['https://img.example/a.jpg']);
+    expect(d.files).toEqual([{ path: 'a.iso', size_bytes: 7 }, { path: 'b.txt', size_bytes: 2 }]);
+  });
+  it('keeps the file list when the torrent is not listed yet', async () => {
+    const d = await fetchPirateBay('5', hash, get(missing, [{ name: ['a.iso'], size: [7] }]));
+    expect(d.description_html).toBeNull();
+    expect(d.files).toHaveLength(1);
+    expect(d.error?.message).toMatch(/yet/);
+  });
+  it('ignores another torrent and an empty file list', async () => {
+    const other = await fetchPirateBay('5', hash, get({ id: 5, info_hash: 'cd'.repeat(20), descr: 'x' }, [{ name: ['a'], size: [1] }]));
+    expect(other).toMatchObject({ description_html: null, files: [] });
+    expect((await fetchPirateBay('5', hash, get(missing, [{ name: { 0: 'Filelist not found' }, size: { 0: 0 } }]))).files).toEqual([]);
+  });
+  it('does not let a description inject markup', () => {
+    expect(pirateBayTextToHtml('<script>x</script> https://a.example/"onclick=1')).not.toMatch(/<script|onclick="/);
   });
 });
 
