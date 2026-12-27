@@ -160,6 +160,10 @@ Where the details come from, checked against the live Knaben feed on 2026-12-27:
 
 Everything else in the detail screen (stats, tags, info hash, magnet, download folder) works without the page fetch.
 
+## Activity log
+
+Settings → Activity log shows what the server did in the background: feed checks, descriptions and images, show and film lookups, picks and clean-up. It keeps the last 5,000 entries across restarts, notes when the server crashed or was killed, and blanks keys in addresses so it can be copied and shared.
+
 ## API
 
 All under `/api`, `Authorization: Bearer <token>` (or a passkey session cookie plus an `x-torrent-feed` header on writes), errors as `{error:{code,message}}`. See `server/src/routes.ts` for the authoritative list; it follows the handoff spec (`/items`, `/items/:id`, `/items/:id/download|hide|restore`, `/items/:id/cover`, `/images/:id`, `/sources[...]`, `/ingest/poll`, `/status`, `/settings`, `/maintenance/prune`) plus `POST /sources/test` for testing an unsaved feed and `POST /items/:id/refresh-details`. `/status?since=<ms>` returns `new_since`, which drives the "N new" pill (no SSE needed); add `&category=` to count one category. For `/items` and `/status`, `category=All` leaves out NSFW and no category means everything.

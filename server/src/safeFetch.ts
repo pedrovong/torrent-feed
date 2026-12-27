@@ -9,7 +9,7 @@ import { ALLOW_PRIVATE_HOSTS } from './config.js';
 net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 
 /** Why a connection failed. When several addresses were tried, the reasons are in a list and the message is empty. */
-function connectError(e: Error): string {
+export function connectError(e: Error): string {
   const cause = e.cause as (Error & { errors?: Error[] }) | undefined;
   return cause?.message || cause?.errors?.map((x) => x.message).join('; ') || e.message;
 }

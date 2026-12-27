@@ -3,6 +3,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { IMAGES_DIR } from './config.js';
 import { db, IMAGES_BLOCKED, IS_NSFW } from './db.js';
+import { log } from './log.js';
 import type { Category } from './normalize.js';
 import { safeFetch } from './safeFetch.js';
 import { sanitizeDescription } from './detailParser.js';
@@ -200,6 +201,7 @@ async function processTitle(t: TitleRow, { urgent = false, wikipedia = true } = 
   const entry = await lookupEntry({ ...t, alternates: JSON.parse(t.alternates_json) }, get);
   if (!entry) {
     db.prepare(`UPDATE titles SET status = 'missing', fetched_at = ? WHERE id = ?`).run(Date.now(), t.id);
+    if (!urgent) log('Titles', 'info', 'not found in any catalogue', { about: t.query });
     return;
   }
   let status: 'missing' | 'failed' | 'wikipedia' = 'missing';
@@ -216,6 +218,8 @@ async function processTitle(t: TitleRow, { urgent = false, wikipedia = true } = 
     `UPDATE titles SET status = ?, summary = ?, fetched_at = ?, ref = ?, name = ?, year = ?, source = ?, rating = ?, genres_json = ?, cast_json = ?, poster = MAX(poster, ?), backdrop = MAX(backdrop, ?), color = COALESCE(?, color) WHERE id = ?`,
     // 'failed' and 'missing' bring it back later for its poster, within the hour or the week.
   ).run(poster || !entry.poster_url ? 'ok' : status, entry.summary, Date.now(), entry.ref, entry.name, entry.year, entry.source, entry.rating, JSON.stringify(entry.genres), JSON.stringify(entry.cast), poster ? 1 : 0, backdrop ? 1 : 0, art ? await mainColor(art) : null, t.id);
+  // Lookups for an opened item aren't logged here: it may be an NSFW one.
+  if (!urgent) log('Titles', poster ? 'info' : 'warn', `found on ${entry.source}, ${poster ? 'with' : 'without'} a poster`, { about: t.query });
 }
 
 // Titles that only NSFW items have are never looked up on their own; opening the item still does.
@@ -286,10 +290,13 @@ async function work(queue: Queue): Promise<void> {
         if (e instanceof NeedsWikipedia) {
           setWikipedia.run(t.id);
           failures = 0;
-        } else if (!(e instanceof RateLimited)) {
+        } else if (e instanceof RateLimited) {
+          log('Titles', 'warn', 'is limiting requests; waiting', { about: 'Wikipedia' });
+        } else {
           // A refusal says nothing about this title: it stays first in line until we are let in again.
           failures++;
           markFailed(t.id);
+          log('Titles', 'warn', `lookup failed: ${(e as Error).message}`, { about: t.query });
         }
       }
       if (queue === 'movie') void work('wikipedia');

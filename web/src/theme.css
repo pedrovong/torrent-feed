@@ -1708,6 +1708,49 @@ button.glass:active {
   color: var(--fg);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
 }
+.log-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.log-area {
+  flex: 1;
+  min-width: 90px;
+  font-size: 16px;
+  color: var(--fg);
+  background: var(--chip);
+  border: 0;
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+.log-now {
+  padding: 12px 16px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.log-now.error,
+.log .error b {
+  color: var(--error);
+}
+.log {
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 16px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.log p {
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+.log p span {
+  display: block;
+  font-size: 11px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
 .test-result {
   padding: 12px 16px;
   font-size: 13px;

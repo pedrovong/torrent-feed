@@ -6,9 +6,10 @@ import fastifyCompress from '@fastify/compress';
 import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
 import { authenticateSession, registerAuthRoutes, registerPublicAuthRoutes } from './auth.js';
-import { API_TOKEN, HOST, PORT, TOKEN_GENERATED, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, TRUST_PROXY, VERSION, WEB_DIR, DATA_DIR } from './config.js';
+import { API_TOKEN, HOST, PORT, TOKEN_GENERATED, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, TRUST_PROXY, BUILD_SHA, VERSION, WEB_DIR, DATA_DIR } from './config.js';
 import './db.js';
 import { createGuessLimiter } from './guessLimit.js';
+import { log, logStart, logStop } from './log.js';
 import { startScheduler } from './ingest.js';
 import { startPicks } from './picks/engine.js';
 import { ApiError, registerRoutes } from './routes.js';
@@ -101,11 +102,17 @@ if (fs.existsSync(path.join(WEB_DIR, 'index.html'))) {
   app.log.warn(`Web build not found at ${WEB_DIR}; serving API only`);
 }
 
+logStart(BUILD_SHA?.slice(0, 7) ?? VERSION);
+process.on('uncaughtExceptionMonitor', (e) => log('Server', 'error', `Crashed: ${e instanceof Error ? e.message : e}`));
 const stopScheduler = startScheduler();
-const stopPicks = startPicks((e) => app.log.error(e, 'smart picks'));
+const stopPicks = startPicks((e) => {
+  app.log.error(e, 'smart picks');
+  log('Picks', 'error', (e as Error).message);
+});
 const shutdown = async () => {
   stopScheduler();
   stopPicks();
+  logStop();
   await app.close();
   process.exit(0);
 };

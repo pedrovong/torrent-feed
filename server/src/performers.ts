@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
 import { isBlockedTitle } from './imageRules.js';
+import { log } from './log.js';
 import { safeFetch } from './safeFetch.js';
 import { key } from './titleInfo.js';
 
@@ -26,6 +27,8 @@ const QUERY = `SELECT ?p (SAMPLE(?i) AS ?img) (GROUP_CONCAT(DISTINCT ?n; separat
 type List = Map<string, Performer>;
 let list: { at: number; people: List } | null = null;
 let loading: Promise<List> | null = null;
+let failedAt = 0;
+const RETRY_MS = 15 * 60_000; // each try can take a minute, which every item would otherwise wait for
 
 /** By every name they are known under. Single words are left out: too many are ordinary ones. */
 export function readPerformers(json: any): List {
@@ -76,7 +79,14 @@ export function matchPerformers(title: string, people: List): Performer[] {
 export async function findPerformers(title: string): Promise<Performer[]> {
   if (isBlockedTitle(title)) return [];
   if (!list || Date.now() - list.at > MAX_AGE_MS) {
-    loading ??= load().finally(() => (loading = null));
+    if (Date.now() - failedAt < RETRY_MS) return [];
+    loading ??= load()
+      .catch((e: Error) => {
+        failedAt = Date.now();
+        log('Images', 'warn', `Couldn't get the list of performers: ${e.message}. Trying again in 15 min`, { about: 'Wikidata' });
+        throw e;
+      })
+      .finally(() => (loading = null));
     list = { at: Date.now(), people: await loading };
   }
   return matchPerformers(title, list.people);

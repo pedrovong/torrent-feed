@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, type ServerSettings, type Status } from '../api';
 import { addPasskey, passkeyError, passkeysSupported, signOut, type Passkey } from '../auth';
+import { ActivityLog } from '../components/ActivityLog';
 import { useToast } from '../components/Toast';
 import { formatRelative } from '../lib';
 import { PageHeader, Section, Switch } from '../components/ui';
@@ -295,6 +296,7 @@ export function Settings() {
             </div>
           </div>
         </Section>
+        {connected && <ActivityLog />}
         <p className="hint credits">
           Names, posters and ratings come from <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a>, <a href="https://www.strem.io" target="_blank" rel="noreferrer">Stremio’s Cinemeta</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noreferrer">Wikipedia</a>.
         </p>
