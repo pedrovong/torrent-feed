@@ -113,7 +113,7 @@ export const key = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export async function getJson(url: string, { urgent = false, retry = true } = {}): Promise<any> {
   const paced = new URL(url).hostname === 'en.wikipedia.org';
@@ -162,11 +162,15 @@ export async function findFilmPage(name: string, year: number, get: GetJson): Pr
   // Errors and half-finished answers also arrive as a normal reply. Taking one for "no such film" would hide it for a week.
   if (!json?.batchcomplete) throw new Error(`Wikipedia gave no complete answer (${json?.error?.code ?? (Object.keys(json?.continue ?? {}).join() || 'empty')})`);
   const pages = ((json?.query?.pages ?? []) as any[]).sort((a, b) => a.index - b.index);
+  // "Untitled Cliff Booth Movie": a working title, so look for the rest of it in the final one.
+  const working = /^untitled (.+?)(?: (?:movie|film|project))?$/.exec(key(name))?.[1];
   const page = pages.find((p) => {
     const about = `${p.description ?? ''} ${String(p.extract ?? '').slice(0, 300)}`;
     // Release years differ by one between festivals, regions and release names.
     const yearOk = [year - 1, year, year + 1].some((y) => about.includes(String(y)));
-    return key(String(p.title).replace(/\s*\([^)]*\)$/, '')) === key(name) && /\b(film|movie|documentary)\b/i.test(about) && yearOk;
+    const title = key(String(p.title).replace(/\s*\([^)]*\)$/, ''));
+    const nameOk = title === key(name) || (!!working?.includes(' ') && ` ${title} `.includes(` ${working} `));
+    return nameOk && /\b(film|movie|documentary)\b/i.test(about) && yearOk;
   });
   return page?.extract ? page : null;
 }

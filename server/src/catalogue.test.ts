@@ -95,13 +95,37 @@ describe('lookups', () => {
       { index: 1, pageid: 1, title: 'Twin (1980 film)', description: '1980 film', extract: 'Old one.' },
       { index: 2, pageid: 2, title: 'Twin (2020 film)', description: '2020 film by X', extract: 'New one.', thumbnail: { source: 'https://img.example/t.jpg' } },
     ];
-    const film = (query_year: number) => catalogue.lookupEntry({ kind: 'movie', query: 'Twin', query_year, alternates: [] }, async () => ({ batchcomplete: true, query: { pages } }));
+    const film = (query_year: number) => catalogue.lookupEntry({ kind: 'movie', query: 'Twin', query_year, alternates: [] }, async () => ({ metas: [], batchcomplete: true, query: { pages } }));
     expect(await film(2020)).toMatchObject({ ref: 'wikipedia:2', name: 'Twin', summary: '<p>New one.</p>', poster_url: 'https://img.example/t.jpg' });
     expect(await film(1999)).toBeNull();
-    const reply = (json: object) => catalogue.lookupEntry({ kind: 'movie', query: 'Twin', query_year: 2020, alternates: [] }, async () => json);
+    const reply = (json: object) => catalogue.lookupEntry({ kind: 'movie', query: 'Twin', query_year: 2020, alternates: [] }, async () => ({ metas: [], ...json }));
     expect(await reply({ batchcomplete: true })).toBeNull();
     await expect(reply({ error: { code: 'ratelimited' } })).rejects.toThrow('ratelimited');
     await expect(reply({ continue: { excontinue: 1 }, query: { pages: [{ index: 1, title: 'Twin (2020 film)' }] } })).rejects.toThrow('excontinue');
+  });
+
+  it('asks Cinemeta for films first, then Wikipedia', async () => {
+    const metas = [
+      { id: 'tt1', name: 'Twin', releaseInfo: '2019' },
+      { id: 'tt2', name: 'Twin', releaseInfo: '2020' },
+      { id: 'tt3', name: 'Twins', releaseInfo: '2020' },
+      { id: 'tt5', name: 'Saga: The Lost Twin', releaseInfo: '2020' },
+      { id: 'tt4', name: 'The Late Adventures of Jo Doe', releaseInfo: '2020' },
+    ];
+    const meta = { name: 'Old name', imdbRating: '7.4', genres: ['Sci-Fi'], cast: ['A'], description: 'A <b> plot' };
+    const pages = [{ index: 1, pageid: 9, title: 'The Late Adventures of Jo Doe', description: '2020 film', extract: 'Plot.' }];
+    const film = (query: string, query_year: number, cinemeta: () => object = () => ({ metas })) =>
+      catalogue.lookupEntry({ kind: 'movie', query, query_year, alternates: [] }, async (url) => (url.includes('wikipedia') ? { batchcomplete: true, query: { pages } } : url.includes('/meta/') ? { meta } : cinemeta()));
+    const down = () => {
+      throw new Error('down');
+    };
+    expect(await film('Twin', 2020)).toMatchObject({ ref: 'imdb:tt2', name: 'Twin', rating: 7.4, genres: ['Science-Fiction'], cast: ['A'], summary: '<p>A &lt;b&gt; plot</p>' });
+    expect(await film('Twin', 1999)).toBeNull();
+    expect(await film('The Lost Twin', 2020)).toMatchObject({ ref: 'imdb:tt5' });
+    // A working title is found on Wikipedia, and tied to the film's other releases.
+    expect(await film('Untitled Jo Doe Movie', 2020)).toMatchObject({ ref: 'imdb:tt4' });
+    expect(await film('Untitled Jo Doe Movie', 2020, down)).toMatchObject({ ref: 'wikipedia:9' });
+    await expect(film('Twin', 2020, down)).rejects.toThrow('down');
   });
 
   it('picks the main colour of a poster, and none for a grey one', async () => {

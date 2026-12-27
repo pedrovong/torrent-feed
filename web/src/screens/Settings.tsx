@@ -251,7 +251,7 @@ export function Settings() {
           </div>
         </Section>
         <p className="hint credits">
-          Names, posters and ratings come from <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noreferrer">Wikipedia</a>.
+          Names, posters and ratings come from <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a>, <a href="https://www.strem.io" target="_blank" rel="noreferrer">Stremio’s Cinemeta</a> and <a href="https://en.wikipedia.org" target="_blank" rel="noreferrer">Wikipedia</a>.
         </p>
       </div>
     </div>

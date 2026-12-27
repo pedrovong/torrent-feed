@@ -10,7 +10,6 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Search also matches HTML tags in descriptions (e.g. "div"); index plain text instead.
 - `GET /sources` returns saved cookies in full; return only whether they are set.
 - cheerio's `domutils` has open advisories (slow on deeply nested HTML). `load()` in `detailParser.ts` guards against it; upgrade when cheerio allows.
-- Films have no backdrop, rating or genres (Wikipedia gives only a poster); TMDB would, but needs a free API key.
 
 ## Ideas (from the handoff, not built)
 - Auto-hide / auto-download rules (regex, category, min seeders). Smart picks cover taste-based downloads; exact rules such as "always get new episodes of this show in 1080p" are not built.
@@ -19,6 +18,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-27: Films come from Stremio's Cinemeta first (no account needed), with poster, backdrop, rating, genres and cast; Wikipedia fills in what it lacks. Known films are looked up again once after the update.
 - 2026-12-27: Films without posters: Wikipedia lookups are paced and retried, incomplete replies no longer count as "no such film", and the plot is shown above the uploader's notes.
 - 2026-12-27: Category filter on Today: a Show picker next to Sort, remembered per device. The top shelf and the "N new" count follow it. NSFW items only show when NSFW is picked (Search still finds them). Tested in Chromium at iPhone and desktop sizes.
 - 2026-12-27: A feed's default category now also applies to items already stored (it only affected new ones), and there is an NSFW category: adult labels are filed there, and choosing it as a feed's default covers the whole feed and hides its previews.

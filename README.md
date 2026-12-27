@@ -4,7 +4,7 @@ A self-hosted web app (installable PWA) for triaging a feed of torrents with swi
 
 - **Swipe right** a row to send it to Transmission, **swipe left** to hide it, **tap** for details. Every action has an Undo toast.
 - **One card per episode or film**, with its poster, name and rating. Swiping sends the best-seeded release (hiding covers all of them); tap the card to pick another version and follow the download. On a computer the feed is a poster grid. **Show** and **Sort** at the top pick a category and an order; both are remembered on each device. NSFW items (that category, or any source marked NSFW) only show when you pick **NSFW**; Search still finds them.
-- Names and artwork come from TVmaze and Wikipedia. The server looks up each show or film once and keeps the images; your devices never contact those sites. Titles that only NSFW sources list are not looked up until you open them.
+- Names and artwork come from TVmaze (TV), Stremio's Cinemeta (films) and Wikipedia (films Cinemeta lacks). The server looks up each show or film once and keeps the images; your devices never contact those sites. Titles that only NSFW sources list are not looked up until you open them.
 - **Backend** (Fastify + SQLite) polls your sources, dedupes by info hash, parses quality tags, serves the API and the built web app from one container.
 - **Sources**: Knaben JSON API and RSS / Atom / Torznab (Jackett, Prowlarr).
 
@@ -146,9 +146,9 @@ Where the details come from, checked against the live Knaben feed on 2026-12-27:
 
 1337x and YTS pages were not reachable from the test machine, so if either loads for you, its own description is used.
 
-**Wikipedia's limit.** Wikipedia allows about 10 requests a minute from apps that don't give contact details, so film posters and plots arrive a few per minute, newest first; an opened film goes to the front. After a large first import this can take an hour or more.
+**Wikipedia's limit.** Wikipedia allows about 10 requests a minute from apps that don't give contact details, so films that need it arrive a few per minute; an opened film goes to the front. Most films come from Cinemeta and don't wait for this.
 
-**Catalogue fallback.** When a page can't be read or has no image, the server works out the show or film from the title and asks [TVmaze](https://www.tvmaze.com) (TV, CC BY-SA) or Wikipedia (films, English) for a summary and poster. It needs an exact name match (and year, for films), so an unusual title gives nothing rather than the wrong poster. The app says when text or a poster came from a catalogue. Only titles that look like an episode or a dated film in the Movies category are sent; nothing else about you or the torrent is.
+**Catalogue fallback.** When a page can't be read or has no image, the server works out the show or film from the title and asks [TVmaze](https://www.tvmaze.com) (TV, CC BY-SA) or, for films, Cinemeta (the public catalogue behind [Stremio](https://www.strem.io), no account needed) and then English Wikipedia for a summary and poster. It needs an exact name match (and year, for films), so an unusual title gives nothing rather than the wrong poster. The app says when text or a poster came from a catalogue. Only titles that look like an episode or a dated film in the Movies category are sent; nothing else about you or the torrent is.
 
 ### Known limitation: bot-protected detail pages
 
