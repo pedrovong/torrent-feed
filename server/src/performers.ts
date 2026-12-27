@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
+import { isBlockedTitle } from './imageRules.js';
 import { safeFetch } from './safeFetch.js';
 import { key } from './titleInfo.js';
 
@@ -56,11 +57,8 @@ async function load(): Promise<List> {
   return readPerformers(JSON.parse(fs.readFileSync(FILE, 'utf8')));
 }
 
-/** Comics and drawings are left out: names there are artists or characters, and many of the characters are minors. */
-export const DRAWN = /\.(?:zip|rar|cbz|cbr|pdf|epub)\b|[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]|\b(?:hentai|doujin|manga|comics?\b|anime\b|ai\b)/i;
-
 export function matchPerformers(title: string, people: List): Performer[] {
-  if (DRAWN.test(title)) return [];
+  if (isBlockedTitle(title)) return [];
   const words = key(title.replace(/&amp;/gi, '&')).split(' ');
   const found: Performer[] = [];
   for (let i = 0; i < words.length && found.length < MAX_PEOPLE; i++) {
@@ -76,7 +74,7 @@ export function matchPerformers(title: string, people: List): Performer[] {
 }
 
 export async function findPerformers(title: string): Promise<Performer[]> {
-  if (DRAWN.test(title)) return [];
+  if (isBlockedTitle(title)) return [];
   if (!list || Date.now() - list.at > MAX_AGE_MS) {
     loading ??= load().finally(() => (loading = null));
     list = { at: Date.now(), people: await loading };

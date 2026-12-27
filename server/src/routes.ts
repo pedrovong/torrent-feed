@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BUILD_SHA, IMAGES_DIR, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, VERSION } from './config.js';
-import { db, rereadNsfw, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
+import { aheadWaiting } from './ahead.js';
+import { db, IMAGES_BLOCKED, rereadNsfw, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
 import { artFile, GROUP_KEY, ensureTitle, itemTitle, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { htmlToParagraphs, saysMoreThanTitle } from './detailParser.js';
@@ -23,7 +24,7 @@ export class ApiError extends Error {
   }
 }
 
-const NSFW_COLUMN = `${IS_NSFW} AS nsfw`;
+const NSFW_COLUMN = `${IS_NSFW} AS nsfw, ${IMAGES_BLOCKED} AS no_images`;
 // Must match the feed screen's since_days, or the "N new" pill counts items the feed doesn't show.
 const FEED_DAYS = 7;
 const COVER_RETRY_MS = 12 * 3_600_000;
@@ -48,6 +49,7 @@ function listRow(r: any) {
     // Only worth showing for something still to be decided on.
     score_reason: r.state === 'new' && r.score >= PICK_SCORE ? (r.score_reason ?? 'Matches your taste') : null,
     ...itemTitle(r),
+    ...(r.no_images ? { poster: null, backdrop: null, art_pending: false } : {}),
   };
 }
 
@@ -211,7 +213,7 @@ export function registerRoutes(app: FastifyInstance) {
 
     // 'ok' with an error means we made do without the uploader's page; it may be there by now.
     // StashDB often gets a scene days after its release.
-    const wantsCover = row.nsfw && stashConfigured() && !row.poster_source?.startsWith('StashDB') && (row.poster_source || !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id));
+    const wantsCover = row.nsfw && !row.no_images && stashConfigured() && !row.poster_source?.startsWith('StashDB') && (row.poster_source || !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id));
     const retryAfter = row.details_status === 'failed' ? 10 * 60_000 : row.details_status === 'ok' && row.details_error ? 2 * 3_600_000 : wantsCover ? 12 * 3_600_000 : Infinity;
     const stale = Date.now() - (row.details_fetched_at ?? 0) > retryAfter;
     if (row.details_status === 'pending') enqueueDetails(id, { first: true });
@@ -220,12 +222,12 @@ export function registerRoutes(app: FastifyInstance) {
       row.details_status = 'pending';
     }
 
-    void ensureTitle(row.title_key).catch(() => {});
+    if (!row.no_images) void ensureTitle(row.title_key).catch(() => {});
 
     const files = db.prepare('SELECT path, size_bytes FROM item_files WHERE item_id = ?').all(id);
     const images = db
       .prepare('SELECT id, source_url, width, height, status FROM item_images WHERE item_id = ? ORDER BY id')
-      .all(id)
+      .all(row.no_images ? null : id)
       .map((im: any) => ({ id: im.id, source_url: im.source_url, width: im.width, height: im.height, status: im.status, url: `/api/images/${im.id}` }));
 
     const releases = row.group_key
@@ -236,6 +238,7 @@ export function registerRoutes(app: FastifyInstance) {
       ...listRow(row),
       cast: JSON.parse(row.cast_json ?? '[]') as string[],
       releases,
+      images_blocked: !!row.no_images,
       origin: row.origin,
       info_hash: row.info_hash.startsWith('x-') ? null : row.info_hash,
       magnet: row.magnet,
@@ -308,7 +311,7 @@ export function registerRoutes(app: FastifyInstance) {
   // ---- images ---------------------------------------------------------------
   app.get('/images/:id', async (req, reply) => {
     const id = idParam((req.params as any).id);
-    const img = db.prepare(`SELECT local_path FROM item_images WHERE id = ? AND status = 'ok'`).get(id) as { local_path: string } | undefined;
+    const img = db.prepare(`SELECT m.local_path FROM item_images m JOIN items i ON i.id = m.item_id WHERE m.id = ? AND m.status = 'ok' AND NOT ${IMAGES_BLOCKED}`).get(id) as { local_path: string } | undefined;
     if (!img?.local_path) throw new ApiError(404, 'not_found', 'Image not found');
     const file = path.join(IMAGES_DIR, path.basename(img.local_path));
     if (!fs.existsSync(file)) throw new ApiError(404, 'not_found', 'Image not found');
@@ -327,9 +330,10 @@ export function registerRoutes(app: FastifyInstance) {
   app.get('/items/:id/cover', async (req) => {
     const id = idParam((req.params as any).id);
     const row = db.prepare(`SELECT i.details_status, i.details_fetched_at, ${NSFW_COLUMN}, (SELECT m.id FROM item_images m WHERE m.item_id = i.id AND m.status = 'ok' ORDER BY m.id LIMIT 1) AS image_id FROM items i WHERE i.id = ?`).get(id) as
-      | { details_status: string; details_fetched_at: number | null; nsfw: number; image_id: number | null }
+      | { details_status: string; details_fetched_at: number | null; nsfw: number; no_images: number; image_id: number | null }
       | undefined;
     if (!row) throw new ApiError(404, 'not_found', 'Item not found');
+    if (row.no_images) return { url: null, pending: false };
     if (row.image_id) return { url: `/api/images/${row.image_id}`, pending: false };
     // Scrolling past a card asks for far less than opening it, so what wasn't found is left alone for longer.
     const due = row.details_status === 'none' || (row.details_status !== 'pending' && Date.now() - (row.details_fetched_at ?? 0) > COVER_RETRY_MS);
@@ -468,6 +472,7 @@ export function registerRoutes(app: FastifyInstance) {
       sources_ok: enabled.filter((s) => s.last_status !== 'error').length,
       sources_error: enabled.filter((s) => s.last_status === 'error').length,
       client_configured: !!getSetting('transmission_url'),
+      details_waiting: aheadWaiting(),
     };
   });
 

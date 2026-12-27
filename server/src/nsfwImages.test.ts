@@ -24,7 +24,7 @@ const source = db.prepare(`INSERT INTO sources (name, url, nsfw) VALUES ('Adult'
 async function visit(title: string, hash: string, page: [number, string] = [403, 'Just a moment...']) {
   agent.get('http://page.test').intercept({ path: '/item' }).reply(...page, { headers: { 'content-type': 'text/html' } });
   const id = Number(
-    db.prepare(`INSERT INTO items (source_id, title, info_hash, category, details_url, published_at, created_at) VALUES (?, ?, ?, 'NSFW', 'http://page.test/item', 1, 1)`).run(source, title, hash).lastInsertRowid,
+    db.prepare(`INSERT INTO items (source_id, title, info_hash, category, details_url, images_blocked, published_at, created_at) VALUES (?, ?, ?, 'NSFW', 'http://page.test/item', 0, 1, 1)`).run(source, title, hash).lastInsertRowid,
   );
   enqueueDetails(id);
   const row = () => db.prepare('SELECT details_status, details_error, poster_source FROM items WHERE id = ?').get(id) as { details_status: string; details_error: string; poster_source: string | null };

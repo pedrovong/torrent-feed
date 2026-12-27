@@ -199,6 +199,7 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
                         {item.details_error ? (item.details_error.startsWith('Image lookup') ? "Images couldn't be looked up." : "The uploader's own page couldn't be loaded.") : ''}
                       </p>
                     )}
+                    {item.images_blocked && <p className="hint">No images for this one: it's drawn adult work, or it may involve someone under 18.</p>}
                     {item.details_url && (
                       <p>
                         <a href={item.details_url} target="_blank" rel="noopener noreferrer">

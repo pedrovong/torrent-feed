@@ -65,6 +65,8 @@ export interface ItemDetail extends ListItem {
   description: string[];
   details_status: 'none' | 'pending' | 'ok' | 'failed';
   details_error: string | null;
+  /** Drawn adult work and anything that suggests a minor: the server keeps no images of these. */
+  images_blocked: boolean;
   /** Set when the text or the poster comes from a catalogue rather than the source page. */
   details_source: string | null;
   poster_source: string | null;
@@ -120,6 +122,8 @@ export interface Status {
   sources_ok: number;
   sources_error: number;
   client_configured: boolean;
+  /** Items whose description and images are still to be fetched; null when that is turned off. */
+  details_waiting: number | null;
 }
 export interface ServerSettings {
   transmission_url: string;

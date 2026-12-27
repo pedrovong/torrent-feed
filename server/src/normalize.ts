@@ -8,6 +8,8 @@ export interface NormalizedItem {
   title: string;
   /** From the feed's own label; the source's default category is applied when the item is stored. */
   category: Category;
+  /** The feed's labels as it wrote them. */
+  labels?: string;
   tags: string[];
   resolution: number | null;
   size_bytes: number | null;
