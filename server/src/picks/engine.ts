@@ -1,4 +1,4 @@
-import { db, getSetting } from '../db.js';
+import { db, getSetting, IS_NSFW } from '../db.js';
 import { key } from '../titleInfo.js';
 import type { Category } from '../normalize.js';
 import { sendItem } from '../send.js';
@@ -295,7 +295,7 @@ async function choosePicks(): Promise<void> {
            AND (i.category = 'Music' OR i.resolution >= ?)
            AND i.category IN (${AUTO_CATEGORIES.map(() => '?').join(',')})
            AND i.info_hash NOT IN (SELECT info_hash FROM picks)
-           AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.nsfw AND (s.id = i.source_id OR s.id IN (SELECT source_id FROM item_extra_sources WHERE item_id = i.id)))
+           AND NOT ${IS_NSFW}
          ORDER BY i.score DESC, i.seeders DESC`,
       )
       .all(AUTO_SCORE, now - 2 * DAY, Number(pickSetting('auto_min_seeders')), Number(pickSetting('auto_min_resolution')), ...AUTO_CATEGORIES) as any[]

@@ -68,9 +68,9 @@ describe('names', () => {
     expect(alternateNames('Show S01E01 (1080p) [Batch] [HEVC 10bit]')).toEqual([]);
   });
 
-  it('files anime apart, and adult videos under Other', () => {
+  it('files anime apart, and adult videos under NSFW', () => {
     expect(mapCategory('Anime / Subbed', 'x')).toBe('Anime');
-    expect(mapCategory('XXX / Video', 'x')).toBe('Other');
+    expect(mapCategory('XXX / Video', 'x')).toBe('NSFW');
   });
 });
 

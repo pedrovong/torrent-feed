@@ -19,6 +19,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-27: A feed's default category now also applies to items already stored (it only affected new ones), and there is an NSFW category: adult labels are filed there, and choosing it as a feed's default covers the whole feed and hides its previews.
 - 2026-12-27: Smart picks: choice log, 0-100 score with a reason, "For you" order, Jellyfin history, Ollama embeddings on the GPU, practice mode, and auto-download per category once proven. Tested against real Jellyfin 12.4, Transmission and Ollama 0.40 (on CPU); not yet on the RTX 3070.
 - 2026-12-27: Security review fixes: token guess limit can't be dodged with a fake `X-Forwarded-For`, example token ignored, saved cookies only go to listed sites, private addresses in IPv6 form blocked, hardening headers, package updates, pinned build actions.
 - 2026-12-27: Bug fixes: Undo leaves torrents alone that Transmission already had and reports failures; Undo after dismissing a sent item; numeric (Torznab) categories; "N new" count; automatic deletion of old items (off by default), which stay deleted; Settings folder used on the detail page; image loading capped; opened item jumps the queue.

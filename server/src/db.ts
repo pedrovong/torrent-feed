@@ -128,6 +128,16 @@ if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.n
 if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'client_owned')) {
   db.exec('ALTER TABLE items ADD COLUMN client_owned INTEGER NOT NULL DEFAULT 0');
 }
+// The feed's own label, kept so items can be filed again when the source's default category changes.
+// NULL for items stored before this column existed, until a feed lists them again.
+if (!(db.pragma('table_info(items)') as Array<{ name: string }>).some((c) => c.name === 'feed_category')) {
+  db.exec('ALTER TABLE items ADD COLUMN feed_category TEXT');
+}
+
+/** SQL for whether item `i` is NSFW: by its category, or because any source that lists it is marked so. */
+export const IS_NSFW = `(i.category = 'NSFW' OR EXISTS (SELECT 1 FROM sources ns WHERE ns.nsfw
+  AND (ns.id = i.source_id OR ns.id IN (SELECT source_id FROM item_extra_sources WHERE item_id = i.id))))`;
+
 // One row per show or film, shared by all its releases. Filled in the background by catalogue.ts.
 db.exec(`
 CREATE TABLE IF NOT EXISTS titles (

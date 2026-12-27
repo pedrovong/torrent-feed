@@ -18,7 +18,7 @@ interface KnabenHit {
   description?: string | null;
 }
 
-export function parseKnaben(json: unknown, categoryDefault?: string | null): NormalizedItem[] {
+export function parseKnaben(json: unknown): NormalizedItem[] {
   const hits = (json as { hits?: KnabenHit[] })?.hits;
   if (!Array.isArray(hits)) throw new Error('Unexpected Knaben response (no "hits" array)');
   const out: NormalizedItem[] = [];
@@ -29,11 +29,10 @@ export function parseKnaben(json: unknown, categoryDefault?: string | null): Nor
     const published = h.date ? Date.parse(h.date) : NaN;
     const seeders = Math.max(h.liveSeeders ?? 0, h.seeders ?? 0);
     const peers = Math.max(h.livePeers ?? 0, h.peers ?? 0);
-    const mapped = mapCategory(h.category, h.title);
     out.push({
       info_hash: hash,
       title: h.title,
-      category: mapped === 'Other' && categoryDefault ? (categoryDefault as NormalizedItem['category']) : mapped,
+      category: mapCategory(h.category, h.title),
       tags,
       resolution,
       size_bytes: h.bytes ?? null,

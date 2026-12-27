@@ -12,7 +12,7 @@ const text = (v: unknown): string | null => {
 };
 
 /** Parses RSS 2.0 / Atom, including Torznab (`torznab:attr`) and common `torrent:*` extensions. */
-export function parseRss(xml: string, categoryDefault?: string | null): NormalizedItem[] {
+export function parseRss(xml: string): NormalizedItem[] {
   const doc = parser.parse(xml);
   const rawItems: any[] = arr(doc?.rss?.channel?.item ?? doc?.feed?.entry ?? doc?.['rdf:RDF']?.item);
   if (!doc?.rss && !doc?.feed && !doc?.['rdf:RDF']) throw new Error('Response is not an RSS/Atom feed');
@@ -51,7 +51,7 @@ export function parseRss(xml: string, categoryDefault?: string | null): Normaliz
     const pub = text(it.pubDate) ?? text(it.published) ?? text(it.updated) ?? text(it['dc:date']);
     const published = pub ? Date.parse(pub) : NaN;
     // Indexers often list several, e.g. their own number next to the standard one.
-    const mapped = categories.map((c) => mapCategory(c, title)).find((c) => c !== 'Other') ?? mapCategory(null, title);
+    const mapped = categories.map((c) => mapCategory(c, title));
     const { tags, resolution } = parseTags(title);
 
     // Some feeds (Nyaa) link straight to the .torrent and keep the page address in the guid.
@@ -60,7 +60,7 @@ export function parseRss(xml: string, categoryDefault?: string | null): Normaliz
     out.push({
       info_hash: hash ?? fallbackHash(title, size),
       title,
-      category: mapped === 'Other' && categoryDefault ? (categoryDefault as NormalizedItem['category']) : mapped,
+      category: mapped.find((c) => c === 'NSFW') ?? mapped.find((c) => c !== 'Other') ?? mapCategory(null, title),
       tags,
       resolution,
       size_bytes: size,

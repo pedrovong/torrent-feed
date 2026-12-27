@@ -124,7 +124,7 @@ The **Picks** tab (at the bottom on a phone, at the top on a computer). Every ne
 
 The model runs in short batches, is unloaded straight afterwards, and waits while Jellyfin is converting video. This app's own container needs no GPU access.
 
-**Automatic downloads** start as practice: the app notes what it would have downloaded, then checks what you did with it. Sending it (or another release of the same episode or film) counts as right; hiding it, or passing on it for three days while using the app, counts as wrong. After 15 results with at least 80% right in a category, you can switch that category on. If the record drops below that, it goes back to practising. It only takes single episodes, films and music releases, never from sources marked NSFW, and stops at the limits you set: lowest quality, per day, GB per day, fewest seeders and free disk space. Every automatic download is listed with an Undo.
+**Automatic downloads** start as practice: the app notes what it would have downloaded, then checks what you did with it. Sending it (or another release of the same episode or film) counts as right; hiding it, or passing on it for three days while using the app, counts as wrong. After 15 results with at least 80% right in a category, you can switch that category on. If the record drops below that, it goes back to practising. It only takes single episodes, films and music releases, never anything in the NSFW category or from sources marked NSFW, and stops at the limits you set: lowest quality, per day, GB per day, fewest seeders and free disk space. Every automatic download is listed with an Undo.
 
 ## How it works
 

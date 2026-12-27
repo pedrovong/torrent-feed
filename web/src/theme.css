@@ -37,6 +37,7 @@
   --cat-movies: #c85a31;
   --cat-music: #7a59c6;
   --cat-linux: #a87420;
+  --cat-nsfw: #a8485a;
   --cat-other: #6d7180;
   --tint-row: 11%;
   --glass: rgba(255, 255, 255, 0.52);
@@ -79,6 +80,7 @@
     --cat-movies: #d9693f;
     --cat-music: #8a69d6;
     --cat-linux: #c08a2b;
+    --cat-nsfw: #b9586a;
     --cat-other: #737785;
     --tint-row: 17%;
   --glass: rgba(52, 55, 68, 0.42);
@@ -113,6 +115,7 @@
   --cat-movies: #d9693f;
   --cat-music: #8a69d6;
   --cat-linux: #c08a2b;
+  --cat-nsfw: #b9586a;
   --cat-other: #737785;
   --tint-row: 17%;
   --glass: rgba(52, 55, 68, 0.42);

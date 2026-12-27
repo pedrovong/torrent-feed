@@ -37,4 +37,4 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   );
 }
 
-export const CATEGORY_ICON: Record<Category, IconName> = { TV: 'tv', Anime: 'spark', Movies: 'film', Music: 'music', Linux: 'disc', Other: 'box' };
+export const CATEGORY_ICON: Record<Category, IconName> = { TV: 'tv', Anime: 'spark', Movies: 'film', Music: 'music', Linux: 'disc', NSFW: 'hide', Other: 'box' };
