@@ -26,7 +26,7 @@ const tidy = (s: string) =>
     .replace(/^(\s*\[[^\]]*\]\s*)+/, '')
     .replace(/^\s*www\.\S+\s+-\s+/i, '')
     .replace(/[._]+/g, ' ')
-    .replace(/[([{\-\s]+$/, '')
+    .replace(/^[-\s]+|[([{\-\s]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -40,6 +40,9 @@ export function parseRelease(title: string, category: Category): Release | null 
     if (!name) return null;
     return { kind: 'tv', name, year: y ? Number(y[2]) : null, season: Number(ep[2] ?? ep[4] ?? ep[6]), episode: ep[3] ?? ep[5] ? Number(ep[3] ?? ep[5]) : null };
   }
+  // Fansub numbering: "[Group] Show - 12 [1080p]".
+  const fansub = /^\[[^\]]+\]\s*(.+?)\s+-\s+\d{1,4}(?:v\d)?(?=\s*(?:[([]|$))/i.exec(title);
+  if (fansub && tidy(fansub[1])) return { kind: 'tv', name: tidy(fansub[1]), year: null, season: null, episode: null };
   if (category !== 'Movies') return null;
   // The last year wins, so "Blade Runner 2049 2017" keeps 2049 in the name.
   const years = [...title.matchAll(/(?<=[\s._([-])(?:19|20)\d{2}(?=$|[\s._)\]-])/g)].filter((m) => Number(m[0]) <= new Date().getFullYear() + 1);
@@ -60,14 +63,18 @@ const key = (s: string) =>
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-async function getJson(url: string): Promise<any> {
+async function getJson(url: string, retry = true): Promise<any> {
   // Never pass a source's saved headers here: those cookies belong to the source site.
   const res = await safeFetch(url, { headers: { accept: 'application/json', 'user-agent': 'TorrentFeed/0.1' }, maxBytes: 2 * 1024 * 1024, acceptType: (t) => t.includes('json') });
   if (res.status === 404) return null;
+  if (res.status === 429 && retry) {
+    await new Promise((r) => setTimeout(r, 5000));
+    return getJson(url, false);
+  }
   if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
   return JSON.parse(res.body.toString('utf8'));
 }
-type GetJson = typeof getJson;
+type GetJson = (url: string) => Promise<any>;
 
 async function lookupTv(r: Release, get: GetJson): Promise<TitleInfo | null> {
   const hits = (await get(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(r.name)}`)) as Array<{ show: any }> | null;

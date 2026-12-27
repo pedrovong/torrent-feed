@@ -36,8 +36,9 @@ export interface ItemDetail extends ListItem {
   description: string[];
   details_status: 'none' | 'pending' | 'ok' | 'failed';
   details_error: string | null;
-  /** Set when the text and poster come from a catalogue rather than the source page. */
+  /** Set when the text or the poster comes from a catalogue rather than the source page. */
   details_source: string | null;
+  poster_source: string | null;
   files: Array<{ path: string; size_bytes: number | null }>;
   images: ItemImage[];
 }

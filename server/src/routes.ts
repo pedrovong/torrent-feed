@@ -188,6 +188,7 @@ export function registerRoutes(app: FastifyInstance) {
       details_status: row.details_status,
       details_error: row.details_error,
       details_source: row.details_source,
+      poster_source: row.poster_source,
       files,
       images,
     };

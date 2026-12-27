@@ -50,6 +50,9 @@ export function parseRss(xml: string, categoryDefault?: string | null): Normaliz
     const mapped = mapCategory(feedCategory, title);
     const { tags, resolution } = parseTags(title);
 
+    // Some feeds (Nyaa) link straight to the .torrent and keep the page address in the guid.
+    const page = [link, guid].find((u) => u && /^https?:/.test(u) && u !== torrent_url && !/\.torrent(\?|$)/.test(u)) ?? null;
+
     out.push({
       info_hash: hash ?? fallbackHash(title, size),
       title,
@@ -63,7 +66,7 @@ export function parseRss(xml: string, categoryDefault?: string | null): Normaliz
       magnet,
       torrent_url,
       origin: null,
-      details_url: link && /^https?:/.test(link) && link !== torrent_url ? link : null,
+      details_url: page,
       description_html: description,
     });
   }

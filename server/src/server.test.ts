@@ -4,6 +4,7 @@ import { parseKnaben } from './sources/knaben.js';
 import { parseRss } from './sources/rss.js';
 import { htmlToParagraphs, parseDetailPage } from './detailParser.js';
 import { lookupTitle, parseRelease } from './titleInfo.js';
+import { filesFromTorrent } from './torrentFile.js';
 import { isPrivateIp } from './safeFetch.js';
 
 describe('normalize', () => {
@@ -64,6 +65,39 @@ describe('details', () => {
   });
 });
 
+describe('real page layouts', () => {
+  it('reads Nyaa markdown descriptions and nested file lists', () => {
+    const d = parseDetailPage(
+      `<meta property="og:image" content="/static/img/avatar/default.png"><div markdown-text id="torrent-description">**Specs:** 1080p&#10;&#10;![shot](https://img.example/a.png)&#10;&#10;<script>x</script></div>
+       <div class="torrent-file-list"><ul><li><a class="folder">Extras</a><ul><li><i></i>a.mkv <span class="file-size">(1.6 GiB)</span></li><li>b.txt <span>(12 Bytes)</span></li></ul></li></ul></div>`,
+      'https://nyaa.example/view/1',
+    );
+    expect(d.image_urls).toEqual(['https://img.example/a.png']);
+    expect(htmlToParagraphs(d.description_html)).toEqual(['Specs: 1080p']);
+    expect(d.files).toEqual([{ path: 'Extras/a.mkv', size_bytes: Math.round(1.6 * 1024 ** 3) }, { path: 'Extras/b.txt', size_bytes: 12 }]);
+  });
+  it('treats "No description." as empty', () => {
+    expect(parseDetailPage('<meta property="og:description" content="Site blurb"><div markdown-text id="torrent-description">#### No description.</div>', 'https://a.example/').description_html).toBeFalsy();
+  });
+  it('reads the Tokyo Toshokan comment and skips N/A', () => {
+    const page = (c: string) => `<div class="details"><ul><li class="detailsleft">Website:</li><li class="detailsright">N/A</li><li class="detailsleft">Comment:</li><li class="detailsright">${c}</li></ul></div>`;
+    expect(htmlToParagraphs(parseDetailPage(page('Batch 1-12'), 'https://t.example/').description_html)).toEqual(['Batch 1-12']);
+    expect(parseDetailPage(page('N/A'), 'https://t.example/').description_html).toBeNull();
+  });
+  it('uses the guid as the page when an RSS link is the .torrent', () => {
+    const [it] = parseRss('<rss><channel><item><title>A</title><link>https://n.example/download/1.torrent</link><guid>https://n.example/view/1</guid></item></channel></rss>');
+    expect(it).toMatchObject({ torrent_url: 'https://n.example/download/1.torrent', details_url: 'https://n.example/view/1' });
+  });
+});
+
+describe('torrent files', () => {
+  it('lists files and rejects junk', () => {
+    expect(filesFromTorrent(Buffer.from('d4:infod5:filesld6:lengthi5e4:pathl3:sub5:a.mkveeee4:name1:xee'))).toEqual([{ path: 'sub/a.mkv', size_bytes: 5 }]);
+    expect(filesFromTorrent(Buffer.from('d4:infod6:lengthi7e4:name5:b.isoee'))).toEqual([{ path: 'b.iso', size_bytes: 7 }]);
+    for (const bad of ['<html>', 'd4:info', 'l'.repeat(100), '999:x']) expect(() => filesFromTorrent(Buffer.from(bad))).toThrow();
+  });
+});
+
 describe('ssrf guard', () => {
   it.each(['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:10.0.0.1'])('blocks %s', (ip) => {
     expect(isPrivateIp(ip)).toBe(true);
@@ -77,8 +111,10 @@ describe('title lookup', () => {
   it.each([
     ['Some.Show.S02E05.1080p.WEB-DL', 'TV', { kind: 'tv', name: 'Some Show', season: 2, episode: 5 }],
     ['[Grp] Some Show (2019) - 1x07 [720p]', 'Other', { kind: 'tv', name: 'Some Show', year: 2019, season: 1, episode: 7 }],
+    ['[Grp] - Some Show - S01E03 [2160p]', 'TV', { kind: 'tv', name: 'Some Show', season: 1, episode: 3 }],
     ['Some Show Season 3 Complete', 'TV', { kind: 'tv', name: 'Some Show', season: 3, episode: null }],
     ['Blade.Runner.2049.2017.2160p.BluRay', 'Movies', { kind: 'movie', name: 'Blade Runner 2049', year: 2017 }],
+    ['[Grp] Some Show - 115 [4K HEVC]', 'Other', { kind: 'tv', name: 'Some Show', season: null, episode: null }],
     ['Some Film (2024) [1080p]', 'Movies', { kind: 'movie', name: 'Some Film', year: 2024 }],
   ] as const)('parses %s', (title, category, want) => {
     expect(parseRelease(title, category)).toMatchObject(want);

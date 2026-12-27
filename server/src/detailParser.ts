@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { marked } from 'marked';
 import { parseSize } from './normalize.js';
 
 export interface ParsedDetails {
@@ -8,6 +9,7 @@ export interface ParsedDetails {
 }
 
 const DESCRIPTION_SELECTORS = [
+  '#torrent-description',
   '#description',
   '#descr',
   '.torrent-description',
@@ -16,10 +18,10 @@ const DESCRIPTION_SELECTORS = [
   '.torrent-detail-page .box-info-detail',
   '#details .nfo',
 ];
-const FILE_SELECTORS = ['#files li', '#filelist li', '.file-content li', '#files tr', '#filelist tr', '.filelist li'];
+const FILE_SELECTORS = ['.torrent-file-list li', '#files li', '#filelist li', '.file-content li', '#files tr', '#filelist tr', '.filelist li'];
 const IMAGE_FILE = /\.(jpe?g|png|webp|gif)(\?|$)/i;
 
-const ALLOWED_TAGS = new Set(['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'pre', 'code', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'a', 'div', 'span']);
+const ALLOWED_TAGS = new Set(['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'pre', 'code', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'a', 'div', 'span', 'table', 'tr', 'td', 'th']);
 const DROP_WITH_CONTENT = 'script,style,noscript,iframe,object,embed,form,svg,template,head,title';
 
 /** Whitelist sanitizer: unknown tags are unwrapped, all attributes dropped except http(s) links. */
@@ -45,7 +47,9 @@ export function htmlToParagraphs(html: string | null): string[] {
   if (!html) return [];
   const $ = cheerio.load(`<div id="r">${html}</div>`);
   $('br').replaceWith('\n');
-  $('p,div,li,h1,h2,h3,h4,pre,blockquote').each((_, el) => {
+  $('td,th').append(' ');
+  $('tr').append('\n');
+  $('p,div,li,table,h1,h2,h3,h4,pre,blockquote').each((_, el) => {
     $(el).append('\n\n');
   });
   return $('#r')
@@ -97,22 +101,36 @@ export function parseDetailPage(pageHtml: string, pageUrl: string): ParsedDetail
   const imageUrls: string[] = [];
   let descriptionHtml: string | null = null;
   if (container) {
-    const inner = container.html() ?? '';
+    // Nyaa ships the description as raw Markdown and renders it in the browser.
+    const isMarkdown = container.is('[markdown-text]');
+    const raw = isMarkdown ? container.text().trim() : '';
+    const inner = isMarkdown ? (/^(#+\s*)?no description\.?$/i.test(raw) ? '' : marked.parse(raw, { async: false, gfm: true, breaks: true })) : (container.html() ?? '');
     imageUrls.push(...extractImageUrls(inner, pageUrl));
     descriptionHtml = sanitizeDescription(inner.replace(/<img[^>]*>/gi, ''));
+  } else if ($('li.detailsleft').length) {
+    // Tokyo Toshokan: label/value pairs in one list.
+    $('li.detailsleft').each((_, el) => {
+      const value = $(el).next('li.detailsright');
+      if (/^(comment|website):/i.test($(el).text().trim()) && !/^(n\/a)?$/i.test(value.text().trim())) {
+        descriptionHtml = `${descriptionHtml ?? ''}<div>${sanitizeDescription(value.html() ?? '')}</div>`;
+      }
+    });
   } else {
     const meta = $('meta[property="og:description"]').attr('content') || $('meta[name="description"]').attr('content');
     if (meta) descriptionHtml = sanitizeDescription(`<p>${meta.replace(/</g, '&lt;')}</p>`);
   }
 
   const poster = resolveUrl($('.torrent-image img').first().attr('src') || $('meta[property="og:image"]').attr('content'), pageUrl);
-  if (poster) imageUrls.unshift(poster);
+  // Sites without a picture for the torrent put the uploader's avatar or their logo here.
+  if (poster && !/avatar|logo|favicon/i.test(poster)) imageUrls.unshift(poster);
 
   const files: ParsedDetails['files'] = [];
   for (const sel of FILE_SELECTORS) {
     const rows = $(sel);
     if (!rows.length) continue;
     rows.each((_, el) => {
+      if ($(el).find('li').length) return; // a folder; its files are listed inside it
+      const folders = $(el).parents('li').map((_, li) => $(li).children('a,span').first().text().trim()).get().reverse().filter(Boolean);
       const cells = $(el).find('td');
       let name: string;
       let size: number | null;
@@ -121,11 +139,11 @@ export function parseDetailPage(pageHtml: string, pageUrl: string): ParsedDetail
         size = parseSize($(cells[cells.length - 1]).text());
       } else {
         const t = $(el).text().replace(/\s+/g, ' ').trim();
-        const m = /^(.*?)\s*[(\[]\s*([\d.,]+\s*[kmgt]?i?b)\s*[)\]]\s*$/i.exec(t);
+        const m = /^(.*?)\s*[(\[]\s*([\d.,]+\s*[kmgt]?i?b(?:ytes)?)\s*[)\]]\s*$/i.exec(t);
         name = (m ? m[1] : t).trim();
         size = m ? parseSize(m[2]) : null;
       }
-      if (name && !/^(name|filename)$/i.test(name)) files.push({ path: name, size_bytes: size });
+      if (name && !/^(name|filename)$/i.test(name)) files.push({ path: [...folders, name].join('/'), size_bytes: size });
     });
     if (files.length) break;
   }

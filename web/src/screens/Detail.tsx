@@ -225,9 +225,10 @@ export function Detail({ id, screen }: { id: number; screen: Screen }) {
                 {item.description.map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
-                {item.details_status === 'ok' && item.details_source && (
+                {item.details_status === 'ok' && (item.details_source || item.details_error) && (
                   <p className="hint">
-                    About this title, from {item.details_source}.{item.details_error ? " The uploader's own page couldn't be loaded." : ''}
+                    {item.details_source ? `About this title, from ${item.details_source}. ` : ''}
+                    {item.details_error ? "The uploader's own page couldn't be loaded." : ''}
                   </p>
                 )}
                 {item.details_url && (
@@ -251,6 +252,9 @@ export function Detail({ id, screen }: { id: number; screen: Screen }) {
               }
             >
               {item.images.filter((i) => i.status !== 'failed').map((im) => <ImageBlock key={im.id} image={im} />)}
+              {item.poster_source && item.images.some((i) => i.status === 'ok') && (
+                <p className="hint" style={{ margin: '0 4px' }}>Poster from {item.poster_source}, not from the uploader.</p>
+              )}
               {item.images.length === 0 && item.details_status === 'ok' && <p className="hint" style={{ margin: '0 4px' }}>No images linked in this description.</p>}
               {item.images.length > 0 && (
                 <div className="stack-gap">

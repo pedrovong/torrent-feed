@@ -86,7 +86,7 @@ export function fallbackHash(title: string, size: number | null): string {
 
 export function parseSize(text: string | null | undefined): number | null {
   if (!text) return null;
-  const m = /([\d.,]+)\s*(b|kb|kib|mb|mib|gb|gib|tb|tib)\b/i.exec(text);
+  const m = /([\d.,]+)\s*(b|bytes|kb|kib|mb|mib|gb|gib|tb|tib)\b/i.exec(text);
   if (!m) return null;
   const n = parseFloat(m[1].replace(/,/g, ''));
   const unit = m[2].toLowerCase();

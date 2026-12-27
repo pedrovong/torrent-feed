@@ -8,6 +8,7 @@ import { safeFetch } from './safeFetch.js';
 import { parseHeaders } from './sources/index.js';
 import type { Category } from './normalize.js';
 import { lookupTitle } from './titleInfo.js';
+import { filesFromTorrent } from './torrentFile.js';
 
 interface ItemForDetails {
   id: number;
@@ -15,12 +16,14 @@ interface ItemForDetails {
   category: Category;
   details_source: string | null;
   details_url: string | null;
+  torrent_url: string | null;
   description_html: string | null;
   detail_headers_json: string | null;
 }
 
 const queue: number[] = [];
 let running = false;
+const THIN_CHARS = 400;
 const GAP_MS = 1500; // be polite to third-party sites
 
 /** Queue a detail fetch. Safe to call repeatedly; items already pending/ok are skipped. */
@@ -74,7 +77,7 @@ async function fetchDetailPage(url: string, headersJson: string | null): Promise
 async function processItem(id: number) {
   const item = db
     .prepare(
-      `SELECT i.id, i.title, i.category, i.details_source, i.details_url, i.description_html, s.detail_headers_json
+      `SELECT i.id, i.title, i.category, i.details_source, i.details_url, i.torrent_url, i.description_html, s.detail_headers_json
        FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`,
     )
     .get(id) as ItemForDetails | undefined;
@@ -85,13 +88,16 @@ async function processItem(id: number) {
   let description = feedHtml ? sanitizeDescription(feedHtml) : null;
   let imageUrls = feedHtml ? extractImageUrls(feedHtml, item.details_url ?? 'http://invalid.local/') : [];
   let files: ParsedDetails['files'] = [];
-  let source: string | null = null;
   let pageError: Error | null = null;
+  let detailsSource: string | null = null;
+  let posterSource: string | null = null;
 
-  if (item.details_url && !feedHtml) {
+  // Feeds like Nyaa's put only a one-line summary in the description; the page has the real one.
+  const thin = !imageUrls.length && htmlToParagraphs(description).join('').length < THIN_CHARS;
+  if (item.details_url && thin) {
     try {
       const parsed = await fetchDetailPage(item.details_url, item.detail_headers_json);
-      description = parsed.description_html;
+      description = parsed.description_html ?? description;
       imageUrls = parsed.image_urls;
       files = parsed.files;
     } catch (e) {
@@ -99,35 +105,61 @@ async function processItem(id: number) {
     }
   }
 
-  if (!htmlToParagraphs(description).length && !imageUrls.length) {
-    const info = await lookupTitle(item.title, item.category).catch(() => null);
-    if (info) {
-      description = info.description_html;
-      imageUrls = info.image_urls;
-      source = info.source;
-    } else if (pageError) throw pageError;
+  // No saved headers here: the .torrent is often on a different site from the cookies.
+  if (!files.length && item.torrent_url) {
+    files = await safeFetch(item.torrent_url, { maxBytes: 5 * 1024 * 1024 })
+      .then((r) => (r.status < 400 ? filesFromTorrent(r.body) : []))
+      .catch(() => []);
   }
 
+  const hasText = htmlToParagraphs(description).length > 0;
+  if (!hasText || !imageUrls.length) {
+    const info = await lookupTitle(item.title, item.category).catch(() => null);
+    if (info && !hasText && info.description_html) {
+      description = info.description_html;
+      detailsSource = info.source;
+    }
+    if (info && !imageUrls.length && info.image_urls.length) {
+      imageUrls = info.image_urls;
+      posterSource = info.source;
+    }
+  }
+  if (pageError && !htmlToParagraphs(description).length && !imageUrls.length && !files.length) throw pageError;
+
+  const ins = db.prepare('INSERT OR IGNORE INTO item_images(item_id, source_url) VALUES (?, ?)');
   const tx = db.transaction(() => {
-    db.prepare(`UPDATE items SET description_html = ?, details_status = 'ok', details_error = ?, details_source = ?, details_fetched_at = ? WHERE id = ?`).run(
+    db.prepare(`UPDATE items SET description_html = ?, details_error = ?, details_source = ?, poster_source = ?, details_fetched_at = ? WHERE id = ?`).run(
       description,
       pageError?.message.slice(0, 300) ?? null,
-      source,
+      detailsSource,
+      posterSource,
       Date.now(),
       id,
     );
     if (files.length) {
       db.prepare('DELETE FROM item_files WHERE item_id = ?').run(id);
-      const ins = db.prepare('INSERT INTO item_files(item_id, path, size_bytes) VALUES (?, ?, ?)');
-      for (const f of files.slice(0, 500)) ins.run(id, f.path, f.size_bytes);
+      const insFile = db.prepare('INSERT INTO item_files(item_id, path, size_bytes) VALUES (?, ?, ?)');
+      for (const f of files.slice(0, 500)) insFile.run(id, f.path, f.size_bytes);
     }
-    const ins = db.prepare('INSERT OR IGNORE INTO item_images(item_id, source_url) VALUES (?, ?)');
     for (const u of imageUrls) ins.run(id, u);
   });
   tx();
 
   const pending = db.prepare(`SELECT id, source_url FROM item_images WHERE item_id = ? AND status = 'pending'`).all(id) as Array<{ id: number; source_url: string }>;
   await Promise.all(pending.map((img) => cacheImage(img.id, img.source_url)));
+
+  // Uploaders' image links are often dead; a poster beats an empty section.
+  if (pending.length && !posterSource && !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id)) {
+    const info = await lookupTitle(item.title, item.category).catch(() => null);
+    for (const u of info?.image_urls ?? []) {
+      const r = ins.run(id, u);
+      if (r.changes) await cacheImage(Number(r.lastInsertRowid), u);
+      db.prepare('UPDATE items SET poster_source = ? WHERE id = ?').run(info!.source, id);
+    }
+  }
+
+  // Last, because the app polls until the item leaves 'pending' and would miss images that arrive later.
+  db.prepare(`UPDATE items SET details_status = 'ok' WHERE id = ?`).run(id);
 }
 
 async function cacheImage(imageId: number, url: string) {
