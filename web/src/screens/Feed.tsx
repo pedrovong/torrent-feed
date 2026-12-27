@@ -25,7 +25,8 @@ function glow(items: ListItem[] = []): CSSProperties {
 }
 
 export function Feed() {
-  const { feedSort: sort, feedOrder: order, feedCategory: category, showShelf } = useConfig();
+  const { feedSort: sort, feedOrder: order, feedCategory, showShelf } = useConfig();
+  const category = feedCategory || 'All'; // 'All' leaves NSFW out; it only shows when picked.
   const [menuOpen, setMenuOpen] = useState(false);
   const [polling, setPolling] = useState(false);
   const [baseline, setBaseline] = useState<number | null>(null);
@@ -124,7 +125,7 @@ export function Feed() {
       <div className="sort-bar">
         <label className="sort-pick glass">
           <span>Show</span>
-          <select value={category} onChange={(e) => updateConfig({ feedCategory: e.target.value as Category | '' })} aria-label="Filter by category">
+          <select value={feedCategory} onChange={(e) => updateConfig({ feedCategory: e.target.value as Category | '' })} aria-label="Filter by category">
             <option value="">All</option>
             {CATEGORIES.map((c) => (
               <option key={c}>{c}</option>
@@ -184,9 +185,9 @@ export function Feed() {
       <div className="pad">
         {feed.isPending && !err ? (
           <SkeletonRows />
-        ) : items.length === 0 && !err && category ? (
+        ) : items.length === 0 && !err && feedCategory ? (
           <div className="empty">
-            <div>{category === 'Other' ? 'Nothing under Other' : `No ${category} items`} from the last 7 days.</div>
+            <div>{feedCategory === 'Other' ? 'Nothing under Other' : `No ${feedCategory} items`} from the last 7 days.</div>
             <button className="pill-btn" style={{ marginTop: 14 }} onClick={() => updateConfig({ feedCategory: '' })}>
               Show all categories
             </button>

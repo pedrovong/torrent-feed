@@ -106,6 +106,15 @@ describe('default category', () => {
     expect(await titles('category=Linux')).toEqual([]);
     expect(await titles('category=')).toHaveLength(5);
     expect([await count('&category=TV'), await count('&category=Linux'), await count('&category=')]).toEqual([1, 0, 5]);
+
+    // Items A and B come from sources marked NSFW, E is labelled so: only the NSFW filter shows them.
+    const [nsfw, all] = ['category=NSFW&sort=title&order=asc', 'category=All&sort=title&order=asc'];
+    expect(await titles(nsfw)).toEqual(['Item a', 'Item b', 'Item e']);
+    expect(await titles(all)).toEqual(['Item c', 'Item d']);
+    expect([await count('&category=NSFW'), await count('&category=All')]).toEqual([3, 2]);
+    await mark(id, true);
+    expect([await titles('category=TV'), await titles(all)]).toEqual([[], []]);
+    await mark(id, false);
   });
 
   it('puts the whole feed under NSFW, hides its previews, and can be undone', async () => {

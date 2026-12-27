@@ -15,7 +15,7 @@ export interface Config {
   recentFolders: string[];
   feedSort: FeedSort;
   feedOrder: SortOrder;
-  feedCategory: Category | ''; // '' = every category
+  feedCategory: Category | ''; // '' = all but NSFW
   showShelf: boolean;
 }
 
