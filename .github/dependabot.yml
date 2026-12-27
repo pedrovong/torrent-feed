@@ -1,14 +1,17 @@
 # One pull request a month per area, so updates don't pile up. Each is tested by docker.yml.
+# Major versions are skipped: several are pinned on purpose (see CLAUDE.md) and need checking by hand.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /server
     schedule: { interval: monthly }
     groups: { server: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: monthly }
     groups: { web: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
