@@ -18,6 +18,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-27: Sites with both an IPv4 and an IPv6 address that take over 250 ms to answer (StashDB, seen from Australia) can be reached; before, every connection ended in "fetch failed".
 - 2026-12-27: Adult videos show their performers' photos (StashDB scene covers and performers with a key in Settings; otherwise Wikidata, well-known names only) when the uploader has no images. NSFW images show as soon as an item is opened, never on cards.
 - 2026-12-27: Sent items stand out: a green frame and a solid "Sent" / "Downloaded" label on phone and computer cards, red for a Transmission error, and the same label in the version picker. Fixed the detail page's status button, which was blank for sent items. Tested in Chromium against a stand-in Transmission.
 - 2026-12-27: Films come from Stremio's Cinemeta first (no account needed), with poster, backdrop, rating, genres and cast; Wikipedia fills in what it lacks. Known films are looked up again once after the update.
