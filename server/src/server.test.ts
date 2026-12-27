@@ -192,7 +192,8 @@ describe('hostile or unusual feeds', () => {
     expect(parseRss(item('<category>5040</category>'))[0].category).toBe('TV');
     expect(parseRss(item('<category>100027</category><category>2040</category>'))[0].category).toBe('Movies');
     expect(parseRss(item('<torznab:attr name="category" value="3010"/><torznab:attr name="category" value="100101"/>'))[0].category).toBe('Music');
-    expect(parseRss(item('<category>4000</category>'), 'Linux')[0].category).toBe('Linux');
+    expect(parseRss(item('<category>4000</category>'))[0].category).toBe('Other');
+    expect(parseRss(item('<category>2000</category><category>6040</category>'))[0].category).toBe('NSFW');
   });
   it('ignores links that are not magnets or web addresses', () => {
     const [it] = parseKnaben({ hits: [{ title: 'x', magnetUrl: '/etc/passwd', link: 'file:///etc/passwd' }] });

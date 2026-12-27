@@ -1,4 +1,4 @@
-import { db, getSetting, setSetting } from '../db.js';
+import { db, getSetting, setSetting, IS_NSFW } from '../db.js';
 import { key, parseRelease, type Release } from '../titleInfo.js';
 import type { Category } from '../normalize.js';
 
@@ -97,9 +97,8 @@ export function titleKey(title: string, category: Category, infoHash: string): s
 
 export const showKey = (r: Release) => `${r.kind}:${key(r.name)}`;
 
-const NSFW = `(SELECT MAX(s.nsfw) FROM sources s WHERE s.id = i.source_id OR s.id IN (SELECT source_id FROM item_extra_sources WHERE item_id = i.id))`;
 const GENRES = `(SELECT t.genres_json FROM titles t WHERE t.key = i.title_key)`;
-const itemRow = db.prepare(`SELECT i.*, ${NSFW} AS nsfw, ${GENRES} AS genres_json FROM items i WHERE i.id = ?`);
+const itemRow = db.prepare(`SELECT i.*, ${IS_NSFW} AS nsfw, ${GENRES} AS genres_json FROM items i WHERE i.id = ?`);
 const lastSendAuto = db.prepare(`SELECT auto FROM choices WHERE info_hash = ? AND action = 'send' ORDER BY id DESC LIMIT 1`);
 const recentOpen = db.prepare(`SELECT 1 FROM choices WHERE info_hash = ? AND action = 'open' AND at > ?`);
 const insertChoice = db.prepare(`
@@ -149,7 +148,7 @@ export function recordChoice(itemId: number, what: 'send' | 'hide' | 'restore' |
 if (firstRun) {
   db.transaction(() => {
     // Hidden with a send date means it was sent first and tidied away later.
-    const rows = db.prepare(`SELECT i.*, ${NSFW} AS nsfw, ${GENRES} AS genres_json FROM items i WHERE i.state IN ('sent', 'hidden') ORDER BY COALESCE(i.sent_at, i.created_at)`).all() as any[];
+    const rows = db.prepare(`SELECT i.*, ${IS_NSFW} AS nsfw, ${GENRES} AS genres_json FROM items i WHERE i.state IN ('sent', 'hidden') ORDER BY COALESCE(i.sent_at, i.created_at)`).all() as any[];
     for (const r of rows) log(r, r.sent_at ? 'send' : 'hide', false, r.sent_at ?? r.created_at);
   })();
 }

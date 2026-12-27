@@ -38,15 +38,15 @@ export function parseHeaders(json: string | null): Record<string, string> {
 }
 
 /** Fetch and parse a source. Feeds are admin-configured, so private (LAN) hosts such as Jackett/Prowlarr are allowed. */
-export async function fetchSource(src: Pick<SourceRow, 'url' | 'type' | 'headers_json' | 'category_default'>): Promise<NormalizedItem[]> {
+export async function fetchSource(src: Pick<SourceRow, 'url' | 'type' | 'headers_json'>): Promise<NormalizedItem[]> {
   const res = await fetch(src.url, {
     headers: { 'user-agent': 'TorrentFeed/0.1', accept: src.type === 'knaben' ? 'application/json' : 'application/rss+xml, application/xml, text/xml, */*', ...parseHeaders(src.headers_json) },
     signal: AbortSignal.timeout(30000),
   });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`.trim());
   const body = (await readCapped(res, MAX_FEED_BYTES)).toString('utf8');
-  if (src.type === 'knaben') return parseKnaben(JSON.parse(body), src.category_default);
-  return parseRss(body, src.category_default);
+  if (src.type === 'knaben') return parseKnaben(JSON.parse(body));
+  return parseRss(body);
 }
 
 /** Sites that may receive a source's detail page headers: the ones listed, else the feed's own site. */

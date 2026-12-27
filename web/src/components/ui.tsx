@@ -3,8 +3,8 @@ import { useState, type ReactNode } from 'react';
 import { fetchImageBlobUrl, type ItemImage } from '../api';
 import { Icon } from './Icon';
 
-export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
-  return <button role="switch" aria-checked={on} aria-label={label} className={`switch${on ? ' on' : ''}`} onClick={() => onChange(!on)} />;
+export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return <button role="switch" aria-checked={on} aria-label={label} className={`switch${on ? ' on' : ''}`} disabled={disabled} style={disabled ? { opacity: 0.5 } : undefined} onClick={() => onChange(!on)} />;
 }
 
 export function Chips<T extends string>({ options, value, onChange }: { options: readonly T[]; value: T | T[]; onChange: (v: T) => void }) {
@@ -47,7 +47,7 @@ export function NsfwGate({ hidden, onShow, label, children }: { hidden: boolean;
   return (
     <div className="nsfw-gate">
       <Icon name="hide" size={24} />
-      <p className="hint">Hidden because this source is marked NSFW.</p>
+      <p className="hint">Hidden because this is marked NSFW.</p>
       <button className="pill-btn" onClick={onShow}>
         {label}
       </button>

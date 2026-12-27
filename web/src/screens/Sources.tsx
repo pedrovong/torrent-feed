@@ -111,7 +111,7 @@ export function Sources() {
                     <button style={{ flex: 1, minWidth: 0, textAlign: 'left' }} onClick={() => setEditing(s)}>
                       <div className="primary">
                         {s.name}
-                        {s.nsfw && <span className="nsfw-tag">NSFW</span>}
+                        {(s.nsfw || s.category_default === 'NSFW') && <span className="nsfw-tag">NSFW</span>}
                       </div>
                       <div className="secondary" style={line.bad ? { color: 'var(--error)' } : undefined}>
                         {line.text}
@@ -160,7 +160,7 @@ export function Sources() {
 
 // ---- feed editor ------------------------------------------------------------
 
-const CATEGORIES: Array<Category | ''> = ['', 'TV', 'Anime', 'Movies', 'Music', 'Linux', 'Other'];
+const CATEGORIES: Array<Category | ''> = ['', 'TV', 'Anime', 'Movies', 'Music', 'Linux', 'NSFW', 'Other'];
 
 function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
@@ -201,7 +201,7 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
     setTest(null);
     try {
       const b = body();
-      setTest(await api<TestResult>('/sources/test', { method: 'POST', body: { url: b.url, type: b.type, headers_json: b.headers_json, category_default: b.category_default } }));
+      setTest(await api<TestResult>('/sources/test', { method: 'POST', body: { url: b.url, type: b.type, headers_json: b.headers_json } }));
     } catch (e) {
       setTest({ ok: false, error: (e as Error).message });
     } finally {
@@ -277,15 +277,20 @@ function SourceEditor({ source, onClose, onSaved }: { source: Source | null; onC
             <input className="field-input" value={f.interval_min} onChange={(e) => set('interval_min', e.target.value.replace(/\D/g, ''))} inputMode="numeric" />
           </label>
         </div>
+        <div className="hint" style={{ margin: '6px 4px 0' }}>
+          {f.category_default === 'NSFW'
+            ? 'Everything from this feed goes under NSFW, including items already in your list.'
+            : 'The default category is for items the feed doesn’t label itself. Changing it also moves the ones already in your list.'}
+        </div>
 
         <Section label="Privacy">
           <div className="group">
             <div className="list-row">
               <div>
                 <div className="primary">NSFW source</div>
-                <div className="secondary">Image previews stay hidden until you tap to show them.</div>
+                <div className="secondary">Image previews stay hidden until you tap to show them.{f.category_default === 'NSFW' && ' Always on for the NSFW category.'}</div>
               </div>
-              <Switch on={f.nsfw} label="NSFW source" onChange={(v) => set('nsfw', v)} />
+              <Switch on={f.nsfw || f.category_default === 'NSFW'} disabled={f.category_default === 'NSFW'} label="NSFW source" onChange={(v) => set('nsfw', v)} />
             </div>
           </div>
         </Section>

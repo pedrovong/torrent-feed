@@ -3,11 +3,12 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BUILD_SHA, IMAGES_DIR, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, VERSION } from './config.js';
-import { db, getSetting, setSetting, SETTING_DEFAULTS } from './db.js';
-import { artFile, GROUP_KEY, itemTitle, TITLE_COLUMNS } from './catalogue.js';
+import { db, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
+import { artFile, GROUP_KEY, itemTitle, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
 import { htmlToParagraphs } from './detailParser.js';
-import { nextPollAt, pollAll, pollSource, prune, dueAt } from './ingest.js';
+import { nextPollAt, pollAll, pollSource, prune, dueAt, refileSource } from './ingest.js';
+import { CATEGORIES } from './normalize.js';
 import { registerPickRoutes } from './picks/routes.js';
 import { recordChoice } from './picks/store.js';
 import { PICK_SCORE } from './picks/taste.js';
@@ -21,8 +22,7 @@ export class ApiError extends Error {
   }
 }
 
-// An item is NSFW when any source that lists it is marked NSFW, whichever one ingested it first.
-const NSFW_COLUMN = `(s.nsfw OR EXISTS (SELECT 1 FROM item_extra_sources x JOIN sources xs ON xs.id = x.source_id WHERE x.item_id = i.id AND xs.nsfw)) AS nsfw`;
+const NSFW_COLUMN = `${IS_NSFW} AS nsfw`;
 // Must match the feed screen's since_days, or the "N new" pill counts items the feed doesn't show.
 const FEED_DAYS = 7;
 const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.seeders, i.leechers, i.published_at, i.state, i.score, i.score_reason, s.name AS source_name, ${NSFW_COLUMN}, ${TITLE_COLUMNS}`;
@@ -86,7 +86,7 @@ const sourceBody = z.object({
   name: z.string().min(1).max(100),
   url: z.string().url().refine((u) => /^https?:/.test(u), 'Must be http(s)'),
   type: z.enum(['rss', 'knaben']).optional(),
-  category_default: z.enum(['TV', 'Anime', 'Movies', 'Music', 'Linux', 'Other']).nullable().optional(),
+  category_default: z.enum(CATEGORIES).nullable().optional(),
   enabled: z.boolean().optional(),
   interval_min: z.number().int().min(1).max(1440).optional(),
   headers_json: z.string().nullable().optional(),
@@ -354,8 +354,13 @@ export function registerRoutes(app: FastifyInstance) {
     if (sets.length) {
       // Re-enabling or editing the URL resets backoff so the change takes effect promptly.
       if ('enabled' in b || 'url' in b) sets.push('fail_count = 0');
-      const r = db.prepare(`UPDATE sources SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
-      if (!r.changes) throw new ApiError(404, 'not_found', 'Source not found');
+      db.transaction(() => {
+        const before = db.prepare('SELECT category_default FROM sources WHERE id = ?').get(id) as { category_default: string | null } | undefined;
+        if (!before) throw new ApiError(404, 'not_found', 'Source not found');
+        db.prepare(`UPDATE sources SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+        if (b.category_default !== undefined && b.category_default !== before.category_default) refileSource(id, before.category_default, b.category_default);
+      })();
+      startCatalogue();
     }
     const row = db.prepare('SELECT * FROM sources WHERE id = ?').get(id) as SourceRow | undefined;
     if (!row) throw new ApiError(404, 'not_found', 'Source not found');
@@ -373,11 +378,11 @@ export function registerRoutes(app: FastifyInstance) {
 
   // Test a saved source (by id) or an unsaved draft (url/type/headers in body) without storing anything.
   app.post('/sources/test', async (req) => {
-    const b = sourceBody.pick({ url: true, type: true, headers_json: true, category_default: true }).parse(req.body);
+    const b = sourceBody.pick({ url: true, type: true, headers_json: true }).parse(req.body);
     checkJsonObject(b.headers_json, 'headers_json');
     const type = b.type ?? detectType(b.url);
     try {
-      const items = await fetchSource({ url: b.url, type, headers_json: b.headers_json ?? null, category_default: b.category_default ?? null });
+      const items = await fetchSource({ url: b.url, type, headers_json: b.headers_json ?? null });
       return { ok: true, type, count: items.length, sample: items.slice(0, 5).map((i) => i.title) };
     } catch (e) {
       return { ok: false, type, count: 0, sample: [], error: (e as Error).message };

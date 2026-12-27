@@ -3,11 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-nsfw-'));
 const rss = (...hashes: string[]) =>
   `<rss><channel>${hashes.map((h) => `<item><title>Item ${h[0]}</title><link>magnet:?xt=urn:btih:${h}</link></item>`).join('')}</channel></rss>`;
+const labelled = (entries: Array<[string, string]>) =>
+  `<rss><channel>${entries.map(([h, label]) => `<item><title>Item ${h[0]}</title><category>${label}</category><link>magnet:?xt=urn:btih:${h}</link></item>`).join('')}</channel></rss>`;
+let mixed = '';
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
 
@@ -27,7 +30,7 @@ beforeAll(async () => {
   old.close();
 
   vi.stubEnv('DATA_DIR', dir);
-  vi.stubGlobal('fetch', async (url: string) => new Response(url.endsWith('/general') ? rss(A, B) : rss(B)));
+  vi.stubGlobal('fetch', async (url: string) => new Response(url.endsWith('/mixed') ? mixed : url.endsWith('/general') ? rss(A, B) : rss(B)));
   ({ db } = await import('./db.js'));
   ({ pollSource } = await import('./ingest.js'));
   const { registerRoutes } = await import('./routes.js');
@@ -71,4 +74,56 @@ it('saves the flag when a source is created', async () => {
   const res = await app.inject({ method: 'POST', url: '/sources', payload: { name: 'New', url: 'http://feeds.test/adult', nsfw: true } });
   expect(res.statusCode).toBe(201);
   expect(res.json().nsfw).toBe(true);
+});
+
+describe('default category', () => {
+  const [C, D, E] = ['c', 'd', 'e'].map((c) => c.repeat(40));
+  const item = (h: string) => db.prepare('SELECT id, category, feed_category FROM items WHERE info_hash = ?').get(h) as { id: number; category: string; feed_category: string | null };
+  const setDefault = (id: number, category_default: string | null) => app.inject({ method: 'PATCH', url: `/sources/${id}`, payload: { category_default } });
+  const cats = () => [C, D, E].map((h) => item(h).category);
+  let id: number;
+
+  beforeAll(() => {
+    mixed = labelled([[C, 'Stuff'], [D, 'TV'], [E, 'XXX / Video']]);
+    id = Number(db.prepare(`INSERT INTO sources (name, url) VALUES ('Mixed', 'http://feeds.test/mixed')`).run().lastInsertRowid);
+  });
+
+  it('moves items that are already stored, but keeps labels from the feed', async () => {
+    await pollSource(id);
+    expect(cats()).toEqual(['Other', 'TV', 'NSFW']);
+    await setDefault(id, 'Movies');
+    expect(cats()).toEqual(['Movies', 'TV', 'NSFW']);
+    await pollSource(id);
+    expect(cats()).toEqual(['Movies', 'TV', 'NSFW']);
+    await setDefault(id, null);
+    expect(cats()).toEqual(['Other', 'TV', 'NSFW']);
+  });
+
+  it('puts the whole feed under NSFW, hides its previews, and can be undone', async () => {
+    const nsfw = async (h: string) => (await app.inject(`/items/${item(h).id}`)).json().nsfw;
+    expect([await nsfw(C), await nsfw(E)]).toEqual([false, true]);
+    await setDefault(id, 'NSFW');
+    expect(cats()).toEqual(['NSFW', 'NSFW', 'NSFW']);
+    expect(await nsfw(D)).toBe(true);
+    await setDefault(id, 'Other');
+    expect(cats()).toEqual(['Other', 'TV', 'NSFW']);
+  });
+
+  it('corrects items stored before labels were kept', async () => {
+    db.prepare(`UPDATE items SET feed_category = NULL, category = 'Movies' WHERE info_hash IN (?, ?)`).run(D, E);
+    db.prepare(`UPDATE items SET feed_category = NULL WHERE info_hash = ?`).run(C);
+    await setDefault(id, 'Music');
+    expect(cats()).toEqual(['Music', 'Movies', 'Movies']);
+    await pollSource(id);
+    expect(cats()).toEqual(['Music', 'TV', 'NSFW']);
+  });
+
+  it('takes a missing label from another feed, without the two overruling each other', async () => {
+    mixed = labelled([[A, 'Anime'], [D, 'Movies']]);
+    const other = Number(db.prepare(`INSERT INTO sources (name, url) VALUES ('Other', 'http://feeds.test/mixed')`).run().lastInsertRowid);
+    await pollSource(other);
+    expect([item(A).category, item(D).category]).toEqual(['Anime', 'TV']);
+    await pollSource(1);
+    expect(item(A).category).toBe('Anime');
+  });
 });

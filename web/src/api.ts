@@ -1,6 +1,6 @@
 import { getConfig } from './store';
 
-export type Category = 'TV' | 'Anime' | 'Movies' | 'Music' | 'Linux' | 'Other';
+export type Category = 'TV' | 'Anime' | 'Movies' | 'Music' | 'Linux' | 'NSFW' | 'Other';
 export type ItemState = 'new' | 'sent' | 'hidden';
 
 export interface ListItem {
@@ -14,7 +14,7 @@ export interface ListItem {
   published_at: number;
   state: ItemState;
   source_name: string;
-  /** True when any source listing this item is marked NSFW; don't load its images unprompted. */
+  /** True for the NSFW category, or when any source listing this item is marked NSFW; don't load its images unprompted. */
   nsfw: boolean;
   /** How well it matches past choices, 0 to 100; null until it has been scored. */
   score: number | null;

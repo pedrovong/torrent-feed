@@ -1,30 +1,61 @@
 import { db, getSetting } from './db.js';
 import { assignTitle, pruneTitles, startCatalogue } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
-import { safeRegex } from './normalize.js';
+import { fileUnder, safeRegex, type Category } from './normalize.js';
 import { fetchSource, type SourceRow } from './sources/index.js';
 
 const polling = new Set<number>();
 const MAX_BACKOFF_MULT = 8;
 
-const selectExisting = db.prepare('SELECT id, source_id FROM items WHERE info_hash = ?');
+const selectExisting = db.prepare('SELECT i.id, i.source_id, i.category, i.feed_category, s.category_default FROM items i JOIN sources s ON s.id = i.source_id WHERE i.info_hash = ?');
 const insertItem = db.prepare(`
-  INSERT INTO items (source_id, info_hash, title, category, tags_json, resolution, size_bytes, seeders, leechers,
+  INSERT INTO items (source_id, info_hash, title, category, feed_category, tags_json, resolution, size_bytes, seeders, leechers,
                      published_at, magnet, torrent_url, origin, details_url, description_html, created_at)
-  VALUES (@source_id, @info_hash, @title, @category, @tags_json, @resolution, @size_bytes, @seeders, @leechers,
+  VALUES (@source_id, @info_hash, @title, @category, @feed_category, @tags_json, @resolution, @size_bytes, @seeders, @leechers,
           @published_at, @magnet, @torrent_url, @origin, @details_url, @description_html, @created_at)`);
 // Keeps the record fresh while feeds still list the item; returns nothing to change when it wasn't pruned.
 const seenPruned = db.prepare('UPDATE pruned_items SET seen_at = ? WHERE info_hash = ?');
 const insertExtraSource = db.prepare('INSERT OR IGNORE INTO item_extra_sources (item_id, source_id) VALUES (?, ?)');
 const updateItem = db.prepare(`
   UPDATE items SET seeders = @seeders, leechers = @leechers,
-         -- Items stored before anime had its own category were filed under Other.
-         category = CASE WHEN category = 'Other' AND @category = 'Anime' THEN 'Anime' ELSE category END,
-         parsed_v = CASE WHEN category = 'Other' AND @category = 'Anime' THEN 0 ELSE parsed_v END,
          size_bytes = COALESCE(size_bytes, @size_bytes),
          magnet = COALESCE(magnet, @magnet),
          torrent_url = COALESCE(torrent_url, @torrent_url)
   WHERE id = @id`);
+
+// parsed_v = 0 has the title read again, since what counts as an episode or film depends on the category.
+const setCategory = db.prepare('UPDATE items SET category = @category, feed_category = @label, parsed_v = CASE WHEN category = @category THEN parsed_v ELSE 0 END WHERE id = @id');
+
+interface Filed {
+  id: number;
+  source_id: number;
+  category: Category;
+  feed_category: Category | null;
+  category_default: string | null;
+}
+
+/** Files a known item by the label a feed gives it now. Its own source decides; others only fill in a missing label. */
+function refileItem(item: Filed, label: Category, fromSource: number): void {
+  const known = item.feed_category;
+  let next = known;
+  // Once any feed calls an item adult it stays that way.
+  if (known !== 'NSFW' && label !== 'Other' && (label === 'NSFW' || fromSource === item.source_id || !known || known === 'Other')) next = label;
+  else if (!known && fromSource === item.source_id) next = 'Other';
+  if (!next) return;
+  const category = fileUnder(next, item.category_default);
+  if (next !== known || category !== item.category) setCategory.run({ id: item.id, category, label: next });
+}
+
+/** Applies a changed default category to everything the source already brought in. */
+export function refileSource(sourceId: number, before: string | null, after: string | null): void {
+  const rows = db.prepare('SELECT id, category, feed_category FROM items WHERE source_id = ?').all(sourceId) as Array<Pick<Filed, 'id' | 'category' | 'feed_category'>>;
+  for (const r of rows) {
+    // Without a stored label, Other or the old default most likely means the feed gave none.
+    const label = r.feed_category ?? (r.category === before ? 'Other' : r.category);
+    const category = fileUnder(label, after);
+    if (category !== r.category) setCategory.run({ id: r.id, category, label: r.feed_category });
+  }
+}
 
 export interface PollResult {
   ok: boolean;
@@ -47,18 +78,21 @@ export async function pollSource(id: number): Promise<PollResult> {
     let seen = 0;
 
     db.transaction(() => {
+      // Read again: it may have been changed while the feed was loading.
+      const categoryDefault = (db.prepare('SELECT category_default FROM sources WHERE id = ?').get(src.id) as Pick<SourceRow, 'category_default'> | undefined)?.category_default ?? null;
       for (const it of items) {
         if (include && !include.test(it.title)) continue;
         if (exclude && exclude.test(it.title)) continue;
         seen++;
-        const row = { ...it, source_id: src.id, tags_json: JSON.stringify(it.tags), created_at: now };
-        const existing = selectExisting.get(it.info_hash) as { id: number; source_id: number } | undefined;
+        const row = { ...it, category: fileUnder(it.category, categoryDefault), feed_category: it.category, source_id: src.id, tags_json: JSON.stringify(it.tags), created_at: now };
+        const existing = selectExisting.get(it.info_hash) as Filed | undefined;
         if (existing) {
           updateItem.run({ ...row, id: existing.id });
+          refileItem(existing, it.category, src.id);
           if (existing.source_id !== src.id) insertExtraSource.run(existing.id, src.id);
         } else if (!seenPruned.run(now, it.info_hash).changes) {
           const newId = Number(insertItem.run(row).lastInsertRowid);
-          assignTitle(newId, it.title, it.category);
+          assignTitle(newId, it.title, row.category);
           newIds.push(newId);
         }
       }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { IMAGES_DIR } from './config.js';
-import { db } from './db.js';
+import { db, IS_NSFW } from './db.js';
 import type { Category } from './normalize.js';
 import { safeFetch } from './safeFetch.js';
 import { alternateNames, cleanTitle, findFilmPage, getJson, key, parseRelease, type GetJson, type Release } from './titleInfo.js';
@@ -185,13 +185,12 @@ async function processTitle(t: TitleRow) {
   ).run(Date.now(), entry.ref, entry.name, entry.year, entry.source, entry.rating, JSON.stringify(entry.genres), JSON.stringify(entry.cast), poster ? 1 : 0, backdrop ? 1 : 0, art ? await mainColor(art) : null, t.id);
 }
 
-// Titles that only NSFW sources list are never looked up on their own; opening the item still does.
+// Titles that only NSFW items have are never looked up on their own; opening the item still does.
 const nextTitle = db.prepare(`
   SELECT t.id, t.kind, t.query, t.query_year, t.alternates_json, MAX(i.published_at) AS newest
-  FROM titles t JOIN items i ON i.title_key = t.key JOIN sources s ON s.id = i.source_id
+  FROM titles t JOIN items i ON i.title_key = t.key
   WHERE (t.status = 'none' OR (t.status = 'failed' AND t.fetched_at < @failedBefore) OR (t.status = 'missing' AND t.fetched_at < @missingBefore))
-    AND i.state != 'hidden' AND NOT s.nsfw
-    AND NOT EXISTS (SELECT 1 FROM item_extra_sources x JOIN sources xs ON xs.id = x.source_id WHERE x.item_id = i.id AND xs.nsfw)
+    AND i.state != 'hidden' AND NOT ${IS_NSFW}
   GROUP BY t.id ORDER BY t.status = 'none' DESC, newest DESC LIMIT 1`);
 
 let running = false;
