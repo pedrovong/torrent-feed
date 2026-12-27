@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { IMAGES_DIR } from './config.js';
-import { db } from './db.js';
+import { db, IS_NSFW } from './db.js';
 import { extractImageUrls, htmlToParagraphs, looksLikeBotChallenge, parseDetailPage, sanitizeDescription, saysMoreThanTitle, type ParsedDetails } from './detailParser.js';
 import { safeFetch } from './safeFetch.js';
+import { findPerformers } from './performers.js';
 import { fetchPirateBay, pirateBayId } from './pirateBay.js';
 import { detailHeaderSites, parseHeaders } from './sources/index.js';
 import type { Category } from './normalize.js';
@@ -25,6 +26,7 @@ interface ItemForDetails {
   detail_headers_json: string | null;
   detail_headers_sites: string | null;
   source_url: string;
+  nsfw: number;
 }
 
 const queue: number[] = [];
@@ -95,7 +97,7 @@ async function processItem(id: number) {
   const item = db
     .prepare(
       `SELECT i.id, i.info_hash, i.title_key, i.title, i.category, i.details_source, i.details_url, i.torrent_url, i.description_html,
-              s.detail_headers_json, s.detail_headers_sites, s.url AS source_url
+              s.detail_headers_json, s.detail_headers_sites, s.url AS source_url, ${IS_NSFW} AS nsfw
        FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`,
     )
     .get(id) as ItemForDetails | undefined;
@@ -182,6 +184,21 @@ async function processItem(id: number) {
       const r = ins.run(id, u);
       if (r.changes) await cacheImage(Number(r.lastInsertRowid), u);
       db.prepare('UPDATE items SET poster_source = ? WHERE id = ?').run(info!.source, id);
+    }
+  }
+
+  // The least an adult video can show is who is in it.
+  if (item.nsfw && !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id)) {
+    try {
+      const people = await findPerformers(item.title);
+      for (const p of people) {
+        const r = ins.run(id, p.image_url);
+        if (r.changes) await cacheImage(Number(r.lastInsertRowid), p.image_url);
+      }
+      if (people.length) db.prepare('UPDATE items SET poster_source = ? WHERE id = ?').run(`Babepedia (${people.map((p) => p.name).join(', ')})`, id);
+    } catch (e) {
+      // An error on record is what makes a later visit try again.
+      db.prepare('UPDATE items SET details_error = COALESCE(details_error, ?) WHERE id = ?').run(`Performer photos: ${(e as Error).message}`.slice(0, 300), id);
     }
   }
 

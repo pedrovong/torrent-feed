@@ -41,20 +41,6 @@ export function Section({ label, right, children }: { label: string; right?: Rea
   );
 }
 
-/** Keeps NSFW previews unmounted, so nothing is fetched, until the user asks. */
-export function NsfwGate({ hidden, onShow, label, children }: { hidden: boolean; onShow: () => void; label: string; children: ReactNode }) {
-  if (!hidden) return <>{children}</>;
-  return (
-    <div className="nsfw-gate">
-      <Icon name="hide" size={24} />
-      <p className="hint">Hidden because this is marked NSFW.</p>
-      <button className="pill-btn" onClick={onShow}>
-        {label}
-      </button>
-    </div>
-  );
-}
-
 /** Fetches the (authenticated) cached image as a blob and fades it in. Sized by aspect ratio so layout doesn't jump. */
 export function ImageBlock({ image }: { image: ItemImage }) {
   const [loaded, setLoaded] = useState(false);

@@ -4,7 +4,7 @@ A self-hosted web app (installable PWA) for triaging a feed of torrents with swi
 
 - **Swipe right** a row to send it to Transmission, **swipe left** to hide it, **tap** for details. Every action has an Undo toast.
 - **One card per episode or film**, with its poster, name and rating. Swiping sends the best-seeded release (hiding covers all of them); tap the card to pick another version and follow the download. On a computer the feed is a poster grid. **Show** and **Sort** at the top pick a category and an order; both are remembered on each device. NSFW items (that category, or any source marked NSFW) only show when you pick **NSFW**; Search still finds them.
-- Names and artwork come from TVmaze (TV), Stremio's Cinemeta (films) and Wikipedia (films Cinemeta lacks). The server looks up each show or film once and keeps the images; your devices never contact those sites. Titles that only NSFW sources list are not looked up until you open them.
+- Names and artwork come from TVmaze (TV), Stremio's Cinemeta (films) and Wikipedia (films Cinemeta lacks). The server looks up each show or film once and keeps the images; your devices never contact those sites. Titles that only NSFW sources list are not looked up until you open them. Opening an adult video whose uploader gave no images shows photos of the performers named in its title, from [Babepedia](https://www.babepedia.com); only those names are sent.
 - **Backend** (Fastify + SQLite) polls your sources, dedupes by info hash, parses quality tags, serves the API and the built web app from one container.
 - **Sources**: Knaben JSON API and RSS / Atom / Torznab (Jackett, Prowlarr).
 
