@@ -14,6 +14,8 @@ export interface ListItem {
   published_at: number;
   state: ItemState;
   source_name: string;
+  /** True when any source listing this item is marked NSFW; don't load its images unprompted. */
+  nsfw: boolean;
 }
 export interface ItemsPage {
   items: ListItem[];
@@ -55,6 +57,7 @@ export interface Source {
   last_status: 'ok' | 'error' | null;
   last_error: string | null;
   item_count: number;
+  nsfw: boolean;
   next_due_at: number | null;
 }
 export interface PollResponse {

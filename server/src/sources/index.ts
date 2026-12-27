@@ -20,6 +20,7 @@ export interface SourceRow {
   last_error: string | null;
   fail_count: number;
   item_count: number;
+  nsfw: number;
 }
 
 export function parseHeaders(json: string | null): Record<string, string> {
