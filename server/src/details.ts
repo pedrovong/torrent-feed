@@ -8,13 +8,15 @@ import { safeFetch } from './safeFetch.js';
 import { fetchPirateBay, pirateBayId } from './pirateBay.js';
 import { detailHeaderSites, parseHeaders } from './sources/index.js';
 import type { Category } from './normalize.js';
-import { lookupTitle } from './titleInfo.js';
+import { ensureTitle } from './catalogue.js';
+import { lookupEpisode } from './titleInfo.js';
 import { filesFromTorrent } from './torrentFile.js';
 
 interface ItemForDetails {
   id: number;
   title: string;
   info_hash: string;
+  title_key: string | null;
   category: Category;
   details_source: string | null;
   details_url: string | null;
@@ -92,12 +94,13 @@ async function fetchDetailPage(url: string, item: ItemForDetails): Promise<Parse
 async function processItem(id: number) {
   const item = db
     .prepare(
-      `SELECT i.id, i.info_hash, i.title, i.category, i.details_source, i.details_url, i.torrent_url, i.description_html,
+      `SELECT i.id, i.info_hash, i.title_key, i.title, i.category, i.details_source, i.details_url, i.torrent_url, i.description_html,
               s.detail_headers_json, s.detail_headers_sites, s.url AS source_url
        FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?`,
     )
     .get(id) as ItemForDetails | undefined;
   if (!item) return;
+  const titleReady = ensureTitle(item.title_key).catch(() => {});
 
   // A looked-up summary is stored in description_html too; only a feed's own description counts here.
   const feedHtml = item.details_source ? null : item.description_html;
@@ -132,7 +135,7 @@ async function processItem(id: number) {
 
   const hasText = saysMoreThanTitle(description, item.title);
   if (!hasText || !imageUrls.length) {
-    const info = await lookupTitle(item.title, item.category).catch(() => null);
+    const info = await lookupEpisode(item.title, item.category).catch(() => null);
     if (info && !hasText && info.description_html) {
       description = info.description_html;
       detailsSource = info.source;
@@ -142,7 +145,9 @@ async function processItem(id: number) {
       posterSource = info.source;
     }
   }
-  if (pageError && !htmlToParagraphs(description).length && !imageUrls.length && !files.length) throw pageError;
+  await titleReady;
+  const known = db.prepare('SELECT 1 FROM titles WHERE key = ? AND summary IS NOT NULL').get(item.title_key);
+  if (pageError && !known && !htmlToParagraphs(description).length && !imageUrls.length && !files.length) throw pageError;
 
   const ins = db.prepare('INSERT OR IGNORE INTO item_images(item_id, source_url) VALUES (?, ?)');
   const tx = db.transaction(() => {
@@ -172,7 +177,7 @@ async function processItem(id: number) {
 
   // Uploaders' image links are often dead; a poster beats an empty section.
   if (pending.length && !posterSource && !db.prepare(`SELECT 1 FROM item_images WHERE item_id = ? AND status = 'ok'`).get(id)) {
-    const info = await lookupTitle(item.title, item.category).catch(() => null);
+    const info = await lookupEpisode(item.title, item.category).catch(() => null);
     for (const u of info?.image_urls ?? []) {
       const r = ins.run(id, u);
       if (r.changes) await cacheImage(Number(r.lastInsertRowid), u);

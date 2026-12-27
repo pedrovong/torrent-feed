@@ -4,9 +4,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BUILD_SHA, IMAGES_DIR, TOKEN_IS_PLACEHOLDER, TOKEN_IS_WEAK, VERSION } from './config.js';
 import { db, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
-import { artFile, GROUP_KEY, itemTitle, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
+import { artFile, GROUP_KEY, ensureTitle, itemTitle, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
-import { htmlToParagraphs } from './detailParser.js';
+import { htmlToParagraphs, saysMoreThanTitle } from './detailParser.js';
 import { nextPollAt, pollAll, pollSource, prune, dueAt, refileSource } from './ingest.js';
 import { CATEGORIES } from './normalize.js';
 import { registerPickRoutes } from './picks/routes.js';
@@ -204,7 +204,7 @@ export function registerRoutes(app: FastifyInstance) {
 
   app.get('/items/:id', async (req) => {
     const id = idParam((req.params as any).id);
-    const row = db.prepare(`SELECT i.*, s.name AS source_name, ${NSFW_COLUMN}, ${TITLE_COLUMNS}, t.cast_json ${ITEM_FROM} WHERE i.id = ?`).get(id) as any;
+    const row = db.prepare(`SELECT i.*, s.name AS source_name, ${NSFW_COLUMN}, ${TITLE_COLUMNS}, t.cast_json, t.summary ${ITEM_FROM} WHERE i.id = ?`).get(id) as any;
     if (!row) throw new ApiError(404, 'not_found', 'Item not found');
 
     // 'ok' with an error means we made do without the uploader's page; it may be there by now.
@@ -215,6 +215,8 @@ export function registerRoutes(app: FastifyInstance) {
       enqueueDetails(id, { force: true, first: true });
       row.details_status = 'pending';
     }
+
+    void ensureTitle(row.title_key).catch(() => {});
 
     const files = db.prepare('SELECT path, size_bytes FROM item_files WHERE item_id = ?').all(id);
     const images = db
@@ -234,7 +236,9 @@ export function registerRoutes(app: FastifyInstance) {
       info_hash: row.info_hash.startsWith('x-') ? null : row.info_hash,
       magnet: row.magnet,
       details_url: row.details_url,
-      description: htmlToParagraphs(row.description_html),
+      // An episode's own text already includes the show's.
+      summary: row.details_source ? [] : htmlToParagraphs(row.summary),
+      description: row.summary && !saysMoreThanTitle(row.description_html, row.title) ? [] : htmlToParagraphs(row.description_html),
       details_status: row.details_status,
       details_error: row.details_error,
       details_source: row.details_source,

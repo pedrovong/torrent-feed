@@ -3,7 +3,7 @@ import { hashFromMagnet, mapCategory, parseSize, parseTags } from './normalize.j
 import { parseKnaben } from './sources/knaben.js';
 import { parseRss } from './sources/rss.js';
 import { htmlToParagraphs, parseDetailPage, saysMoreThanTitle } from './detailParser.js';
-import { lookupTitle, parseRelease } from './titleInfo.js';
+import { lookupEpisode, parseRelease } from './titleInfo.js';
 import { fetchPirateBay, pirateBayId, pirateBayTextToHtml } from './pirateBay.js';
 import { filesFromTorrent } from './torrentFile.js';
 import { hostMatches, isPrivateIp, safeFetch } from './safeFetch.js';
@@ -222,17 +222,9 @@ describe('title lookup', () => {
       url.includes('/search/')
         ? [{ show: { id: 1, name: 'Exact Shows' } }, { show: { id: 2, name: 'Exact Show', summary: '<p>About</p>', image: { original: 'https://img.example/p.jpg' } } }]
         : { name: 'Pilot', summary: '<p>Starts</p>' };
-    const info = await lookupTitle('Exact.Show.S01E01.720p', 'TV', get);
+    const info = await lookupEpisode('Exact.Show.S01E01.720p', 'TV', get);
     expect(info).toMatchObject({ source: 'TVmaze', image_urls: ['https://img.example/p.jpg'] });
     expect(htmlToParagraphs(info!.description_html)).toEqual(['Pilot', 'Starts', 'About']);
-    expect(await lookupTitle('Exact.Sho.S01E01.720p', 'TV', get)).toBeNull();
-  });
-  it('rejects a same-named film from another year', async () => {
-    const get = async () => ({ query: { pages: [
-      { index: 1, title: 'Twin (1980 film)', description: '1980 film', extract: 'Old one.' },
-      { index: 2, title: 'Twin (2020 film)', description: '2020 film by X', extract: 'New one.', thumbnail: { source: 'https://img.example/t.jpg' } },
-    ] } });
-    expect(await lookupTitle('Twin 2020 1080p', 'Movies', get)).toMatchObject({ source: 'Wikipedia', description_html: '<p>New one.</p>' });
-    expect(await lookupTitle('Twin 1999 1080p', 'Movies', get)).toBeNull();
+    expect(await lookupEpisode('Exact.Sho.S01E01.720p', 'TV', get)).toBeNull();
   });
 });

@@ -27,7 +27,7 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
     queryKey: ['item', id],
     queryFn: () => api<ItemDetail>(`/items/${id}`),
     placeholderData: (prev) => prev,
-    refetchInterval: (q) => (q.state.data?.details_status === 'pending' || q.state.data?.images.some((i) => i.status === 'pending') ? 2000 : false),
+    refetchInterval: (q) => (q.state.data?.details_status === 'pending' || q.state.data?.images.some((i) => i.status === 'pending') ? 2000 : q.state.data?.art_pending ? 4000 : false),
   });
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api<ServerSettings>('/settings'), staleTime: 60_000 });
 
@@ -177,7 +177,7 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
 
                 <Section label="About">
                   <div className="prose">
-                    {item.details_status === 'pending' && item.description.length === 0 && <p className="hint skeleton">Fetching details…</p>}
+                    {item.details_status === 'pending' && item.description.length + item.summary.length === 0 && <p className="hint skeleton">Fetching details…</p>}
                     {item.details_status === 'failed' && (
                       <>
                         <p style={{ color: 'var(--error)', fontSize: 13 }}>{item.details_error ?? 'Could not fetch details.'}</p>
@@ -186,7 +186,12 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
                         </button>
                       </>
                     )}
-                    {item.details_status === 'ok' && item.description.length === 0 && <p className="hint">No description available.</p>}
+                    {item.details_status === 'ok' && item.description.length + item.summary.length === 0 && <p className="hint">No description available.</p>}
+                    {item.summary.map((p, i) => (
+                      <p key={`s${i}`}>{p}</p>
+                    ))}
+                    {item.summary.length > 0 && <p className="hint">From {item.catalogue}.</p>}
+                    {item.summary.length > 0 && item.description.length > 0 && <h3 className="prose-label">From the uploader</h3>}
                     {item.description.map((p, i) => (
                       <p key={i}>{p}</p>
                     ))}

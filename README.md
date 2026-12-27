@@ -146,6 +146,8 @@ Where the details come from, checked against the live Knaben feed on 2026-12-27:
 
 1337x and YTS pages were not reachable from the test machine, so if either loads for you, its own description is used.
 
+**Wikipedia's limit.** Wikipedia allows about 10 requests a minute from apps that don't give contact details, so film posters and plots arrive a few per minute, newest first; an opened film goes to the front. After a large first import this can take an hour or more.
+
 **Catalogue fallback.** When a page can't be read or has no image, the server works out the show or film from the title and asks [TVmaze](https://www.tvmaze.com) (TV, CC BY-SA) or Wikipedia (films, English) for a summary and poster. It needs an exact name match (and year, for films), so an unusual title gives nothing rather than the wrong poster. The app says when text or a poster came from a catalogue. Only titles that look like an episode or a dated film in the Movies category are sent; nothing else about you or the torrent is.
 
 ### Known limitation: bot-protected detail pages
