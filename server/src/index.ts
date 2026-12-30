@@ -12,6 +12,7 @@ import { createGuessLimiter } from './guessLimit.js';
 import { log, logStart, logStop } from './log.js';
 import { startScheduler } from './ingest.js';
 import { startPicks } from './picks/engine.js';
+import { startTranslating } from './translate.js';
 import { ApiError, registerRoutes } from './routes.js';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, trustProxy: TRUST_PROXY });
@@ -109,9 +110,11 @@ const stopPicks = startPicks((e) => {
   app.log.error(e, 'smart picks');
   log('Picks', 'error', (e as Error).message);
 });
+const stopTranslating = startTranslating();
 const shutdown = async () => {
   stopScheduler();
   stopPicks();
+  stopTranslating();
   logStop();
   await app.close();
   process.exit(0);

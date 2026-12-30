@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { api, type ItemDetail, type ListItem, type ServerSettings } from '../api';
 import { useItemActions } from '../actions';
 import { LazyImage, Poster } from '../components/Art';
@@ -27,7 +27,7 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
     queryKey: ['item', id],
     queryFn: () => api<ItemDetail>(`/items/${id}`),
     placeholderData: (prev) => prev,
-    refetchInterval: (q) => (q.state.data?.details_status === 'pending' || q.state.data?.images.some((i) => i.status === 'pending') ? 2000 : q.state.data?.art_pending ? 4000 : false),
+    refetchInterval: (q) => (q.state.data?.details_status === 'pending' || q.state.data?.images.some((i) => i.status === 'pending') ? 2000 : q.state.data?.art_pending || q.state.data?.translating ? 4000 : false),
   });
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api<ServerSettings>('/settings'), staleTime: 60_000 });
 
@@ -186,8 +186,16 @@ export function Detail({ id: openedId, screen }: { id: number; screen: Screen })
                     {item.summary.length > 0 && <p className="hint">From {item.catalogue}.</p>}
                     {item.summary.length > 0 && item.description.length > 0 && <h3 className="prose-label">From the uploader</h3>}
                     {item.description.map((p, i) => (
-                      <p key={i}>{p}</p>
+                      <Fragment key={i}>
+                        <p>{p}</p>
+                        {item.description_en[i] && (
+                          <p className="prose-en" lang="en">
+                            {item.description_en[i]}
+                          </p>
+                        )}
+                      </Fragment>
                     ))}
+                    {item.translating && item.description.length > 0 && <p className="hint skeleton">Translating…</p>}
                     {item.cast.length > 0 && (
                       <p className="cast">
                         <span>With</span> {item.cast.join(', ')}
@@ -332,6 +340,7 @@ function Hero({ item }: { item: ItemDetail }) {
             {facts.map((f, i) => (i === 0 && subtitle(item) ? <strong key={i}>{f}</strong> : <span key={i}>{f}</span>))}
             {item.rating !== null && <span className="rating">★ {item.rating.toFixed(1)}</span>}
           </div>
+          {item.translation && <div className="row-en" lang="en">{item.translation}</div>}
         </div>
       </div>
     </header>

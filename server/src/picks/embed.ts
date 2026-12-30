@@ -23,7 +23,7 @@ const baseUrl = () => {
   const raw = pickSetting('ollama_url').trim().replace(/\/+$/, '');
   return /^https?:\/\//.test(raw) ? raw : `http://${raw}`;
 };
-const post = (path: string, body: unknown, timeoutMs: number) =>
+export const ollama = (path: string, body: unknown, timeoutMs: number) =>
   fetch(baseUrl() + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
 
 /**
@@ -38,7 +38,7 @@ async function pull(name: string) {
   if (pulling) return;
   pulling = true;
   try {
-    const res = await post('/api/pull', { model: name, stream: false }, 30 * 60_000);
+    const res = await ollama('/api/pull', { model: name, stream: false }, 30 * 60_000);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok || json.error) setGpu('error', `Couldn't download ${name}: ${json.error ?? res.status}`);
     else setGpu('ready');
@@ -99,12 +99,12 @@ export async function embedMissing(texts: Iterable<string>): Promise<number> {
       // If Jellyfin can't be asked, carry on: a short batch is less harm than never learning.
       if (jellyfinConfigured() && (await isTranscoding().catch(() => false))) {
         setGpu('waiting', 'Waiting for Jellyfin to finish transcoding');
-        if (added) await post('/api/embed', { model: m, input: [], keep_alive: 0 }, 10_000).catch(() => {});
+        if (added) await ollama('/api/embed', { model: m, input: [], keep_alive: 0 }, 10_000).catch(() => {});
         return added;
       }
       const batch = todo.slice(i, i + BATCH);
       const last = i + BATCH >= todo.length;
-      const res = await post('/api/embed', { model: m, input: batch.map(prompt), dimensions: DIMENSIONS, truncate: true, keep_alive: last ? 0 : '1m' }, 120_000);
+      const res = await ollama('/api/embed', { model: m, input: batch.map(prompt), dimensions: DIMENSIONS, truncate: true, keep_alive: last ? 0 : '1m' }, 120_000);
       if (res.status === 404) {
         setGpu('downloading', `Downloading the ${m} model`);
         void pull(m);
@@ -128,7 +128,7 @@ export async function testEmbeddings(): Promise<void> {
   if (!embeddingsConfigured()) return setGpu('off');
   if (pulling) return;
   try {
-    const res = await post('/api/embed', { model: model(), input: ['test'], dimensions: DIMENSIONS, keep_alive: 0 }, 60_000);
+    const res = await ollama('/api/embed', { model: model(), input: ['test'], dimensions: DIMENSIONS, keep_alive: 0 }, 60_000);
     if (res.status === 404) {
       setGpu('downloading', `Downloading the ${model()} model`);
       void pull(model());

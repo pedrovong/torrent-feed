@@ -35,6 +35,7 @@ export const GridCard = memo(function GridCard({ card, progress, onOpen, onSend,
           {item.rating !== null && <span className="rating">★ {item.rating.toFixed(1)}</span>}
           {card.versions.length > 1 && <span>{card.versions.length} versions</span>}
         </div>
+        {item.translation && <div className="row-en" lang="en">{item.translation}</div>}
         {item.score_reason && <div className="row-reason">{item.score_reason}</div>}
         <div className="row-meta">
           {sent ? (

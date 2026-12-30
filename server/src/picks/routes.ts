@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { gpu, embeddingsConfigured, testEmbeddings } from './embed.js';
 import { autoStatus, judgedPicks, MIN_JUDGED, MIN_RIGHT, runPicks, sync, trackRecord } from './engine.js';
 import { jellyfinConfigured, jellyfinUsers } from './jellyfin.js';
+import { retryTranslating } from '../translate.js';
 import { AUTO_CATEGORIES, autoCategories, pickSetting, PICK_DEFAULTS, recordChoice, setPickSetting, type PickSetting } from './store.js';
 
 const settingsBody = z
@@ -13,6 +14,7 @@ const settingsBody = z
     jellyfin_user: z.string().max(100),
     ollama_url: z.string().trim().max(300),
     ollama_model: z.string().trim().max(100),
+    ollama_translate_model: z.string().trim().max(100),
     auto_categories: z.array(z.enum(AUTO_CATEGORIES)),
     auto_max_per_day: z.number().int().min(1).max(50),
     auto_max_gb_per_day: z.number().min(1).max(5000),
@@ -28,6 +30,7 @@ const settingsOut = () => ({
   jellyfin_user: pickSetting('jellyfin_user'),
   ollama_url: pickSetting('ollama_url'),
   ollama_model: pickSetting('ollama_model'),
+  ollama_translate_model: pickSetting('ollama_translate_model'),
   auto_categories: autoCategories(),
   auto_max_per_day: Number(pickSetting('auto_max_per_day')),
   auto_max_gb_per_day: Number(pickSetting('auto_max_gb_per_day')),
@@ -75,6 +78,7 @@ export function registerPickRoutes(app: FastifyInstance) {
       if (v === undefined || !(k in PICK_DEFAULTS)) continue;
       setPickSetting(k as PickSetting, Array.isArray(v) ? JSON.stringify(v) : String(v));
     }
+    if (b.ollama_url !== undefined || b.ollama_translate_model !== undefined) retryTranslating();
     // A different server has different users.
     if (b.jellyfin_url !== undefined && b.jellyfin_user === undefined) setPickSetting('jellyfin_user', '');
     return settingsOut();

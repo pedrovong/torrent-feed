@@ -831,6 +831,21 @@ button.glass:active {
   gap: 4px 6px;
   font-size: 12px;
 }
+.row-en {
+  margin-top: 5px;
+  font-size: 12.5px;
+  font-style: italic;
+  line-height: 1.35;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.detail .row-en {
+  -webkit-line-clamp: none;
+}
 .row-reason {
   margin-top: 5px;
   font-size: 13px;
@@ -1464,6 +1479,12 @@ button.glass:active {
 }
 .prose p:last-child {
   margin-bottom: 0;
+}
+.prose .prose-en {
+  margin-top: -6px;
+  font-size: 13.5px;
+  font-style: italic;
+  color: var(--sub);
 }
 .prose-label {
   margin: 18px 0 8px;

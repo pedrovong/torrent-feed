@@ -127,6 +127,10 @@ The model runs in short batches, is unloaded straight afterwards, and waits whil
 
 **Automatic downloads** start as practice: the app notes what it would have downloaded, then checks what you did with it. Sending it (or another release of the same episode or film) counts as right; hiding it, or passing on it for three days while using the app, counts as wrong. After 15 results with at least 80% right in a category, you can switch that category on. If the record drops below that, it goes back to practising. It only takes single episodes, films and music releases, never anything in the NSFW category or from sources marked NSFW, and stops at the limits you set: lowest quality, per day, GB per day, fewest seeders and free disk space. Every automatic download is listed with an Undo.
 
+## Translation
+
+Titles and descriptions in other languages get an English translation in small italics: on cards between the age and the size, on an item's page under each paragraph. It uses the same Ollama address as smart picks, so nothing is sent to an outside service; without one, nothing is translated. The model (`gemma4:e4b`, 6.6 GB) downloads by itself. If your GPU runs short of memory, set *Translation model* on the Picks tab to something smaller, such as `gemma4:e2b`. It covers the feed's last 7 days, titles first, plus any item you open, and waits while Jellyfin is converting video. Turn it off under Settings → Translate to English. Adult text that may be about someone under 18 is never translated.
+
 ## How it works
 
 **Ingest.** Each enabled source is polled on its own interval (default 15 min) with exponential backoff on errors (up to 8x). Items dedupe on info hash (fallback: title + size). Seeder/leecher counts refresh on every poll. The status line on the Sources screen shows the last error.
