@@ -5,7 +5,7 @@ import { useConfig } from '../store';
 import { useToast } from './Toast';
 import { Section } from './ui';
 
-const AREAS = ['All', 'Images', 'Titles', 'Feeds', 'Picks', 'Clean-up', 'Server'];
+const AREAS = ['All', 'Images', 'Titles', 'Feeds', 'Picks', 'Translations', 'Clean-up', 'Server'];
 const MARK = { info: '', warn: 'Warning: ', error: 'Error: ' };
 
 const time = (ms: number) => {
@@ -57,7 +57,7 @@ export function ActivityLog() {
         <button className="list-row" aria-expanded={open} onClick={() => setOpen(!open)}>
           <div>
             <div className="primary">{open ? 'Hide log' : 'Show log'}</div>
-            <div className="secondary">What the server does in the background: feeds, images, titles and picks</div>
+            <div className="secondary">What the server does in the background: feeds, images, titles, picks and translations</div>
           </div>
         </button>
         {open && (

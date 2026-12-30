@@ -18,6 +18,7 @@ Log bugs and feature ideas here. Newest first within each section. Move finished
 - Native-style haptics on iOS (not possible in Safari).
 
 ## Done
+- 2026-12-31: Titles and descriptions are translated into English on the owner's Ollama, shown in small italics. Tested with the real `gemma4:e4b` on CPU; not yet on the RTX 3070. Search doesn't look in translations.
 - 2026-12-28: Activity log in Settings: what the feeds, image, title, picks and clean-up jobs did, kept across restarts. The image task now waits 1 minute after a StashDB problem (longer if it goes on) instead of 15, and only for NSFW items.
 - 2026-12-28: Drawn adult work, and adult items that suggest someone under 18, never get images, however they are opened; images saved earlier are deleted.
 - 2026-12-28: Descriptions and images are fetched in the background for everything in the feed's 7 days, NSFW videos included, instead of when an item is opened. Opened items no longer wait behind background ones.

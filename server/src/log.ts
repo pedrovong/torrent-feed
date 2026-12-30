@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS log (
 );
 CREATE INDEX IF NOT EXISTS idx_log_area ON log(area, id);`);
 
-export const LOG_AREAS = ['Server', 'Feeds', 'Images', 'Titles', 'Picks', 'Clean-up'] as const;
+export const LOG_AREAS = ['Server', 'Feeds', 'Images', 'Titles', 'Picks', 'Translations', 'Clean-up'] as const;
 export type LogArea = (typeof LOG_AREAS)[number];
 export type LogLevel = 'info' | 'warn' | 'error';
 export interface LogEntry {

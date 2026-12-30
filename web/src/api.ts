@@ -21,6 +21,8 @@ export interface ListItem {
   score: number | null;
   /** Readable name: the show or film if it was recognised, else the release name without the clutter. */
   name: string;
+  /** The name in English when it isn't already, once translated. */
+  translation: string | null;
   year: number | null;
   season: number | null;
   /** "12", or "1-7" for a batch. */
@@ -63,6 +65,10 @@ export interface ItemDetail extends ListItem {
   /** The plot, from the catalogue named in `catalogue`. */
   summary: string[];
   description: string[];
+  /** English for each paragraph of `description`; null where there is none. */
+  description_en: Array<string | null>;
+  /** Some of the text is still being translated. */
+  translating: boolean;
   details_status: 'none' | 'pending' | 'ok' | 'failed';
   details_error: string | null;
   /** Drawn adult work and anything that suggests a minor: the server keeps no images of these. */
@@ -151,6 +157,9 @@ export interface ServerSettings {
   auto_prune: boolean;
   prefetch_details: boolean;
   stashdb_key_set: boolean;
+  translate: boolean;
+  /** null when turned off or without an Ollama address. */
+  translate_status: { state: 'ready' | 'working' | 'waiting' | 'downloading' | 'error'; detail: string | null } | null;
 }
 export interface TestResult {
   ok: boolean;

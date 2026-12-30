@@ -190,6 +190,7 @@ export const PICK_DEFAULTS = {
   jellyfin_user: '',
   ollama_url: process.env.OLLAMA_URL ?? '',
   ollama_model: 'embeddinggemma',
+  ollama_translate_model: 'gemma4:e4b',
   auto_categories: '[]',
   auto_max_per_day: '3',
   auto_max_gb_per_day: '30',

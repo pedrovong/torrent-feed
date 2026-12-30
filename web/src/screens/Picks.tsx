@@ -12,6 +12,7 @@ interface PickSettings {
   jellyfin_user: string;
   ollama_url: string;
   ollama_model: string;
+  ollama_translate_model: string;
   auto_categories: Category[];
   auto_max_per_day: number;
   auto_max_gb_per_day: number;
@@ -242,12 +243,13 @@ export function Picks() {
           <div className="group">
             <Field label="Address" value={s.ollama_url} placeholder="http://truenas:30068" onCommit={(v) => save.mutate({ ollama_url: v.trim() })} />
             <Field label="Model" value={s.ollama_model} onCommit={(v) => save.mutate({ ollama_model: v.trim() })} />
+            <Field label="Translation model" value={s.ollama_translate_model} onCommit={(v) => save.mutate({ ollama_translate_model: v.trim() })} />
             <div className="list-row">
               <span className="primary">Status</span>
               <span className={`value ${gpuState.cls}`}>{gpuState.text}</span>
             </div>
           </div>
-          <p className="hint" style={{ margin: '6px 4px 0' }}>Finds titles similar to ones you liked. It runs in short bursts and waits while Jellyfin is transcoding. Picks work without it, less cleverly.</p>
+          <p className="hint" style={{ margin: '6px 4px 0' }}>Finds titles similar to ones you liked, and translates titles and descriptions into English. It runs in short bursts and waits while Jellyfin is transcoding. Picks work without it, less cleverly.</p>
         </Section>
 
         <div style={{ marginTop: 20 }}>

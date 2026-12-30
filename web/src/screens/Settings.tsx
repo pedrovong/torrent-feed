@@ -252,6 +252,17 @@ export function Settings() {
                   </div>
                   <Switch on={s.prefetch_details} label="Fetch details ahead" onChange={(v) => save.mutate({ prefetch_details: v })} />
                 </div>
+                <div className="list-row">
+                  <div>
+                    <div className="primary">Translate to English</div>
+                    <div className="secondary" style={s.translate_status?.state === 'error' ? { color: 'var(--error)' } : undefined}>
+                      {s.translate && !s.translate_status
+                        ? 'Needs Ollama on your GPU: enter its address on the Picks tab.'
+                        : (s.translate_status?.detail ?? 'Titles and descriptions, by the model on your own GPU.')}
+                    </div>
+                  </div>
+                  <Switch on={s.translate} label="Translate to English" onChange={(v) => save.mutate({ translate: v })} />
+                </div>
               </>
             )}
             {!s && <div className="list-row"><span className="hint">Connect to the server to configure the client.</span></div>}

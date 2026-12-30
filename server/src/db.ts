@@ -232,6 +232,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   auto_prune: '0',
   prefetch_details: '1',
   stashdb_key: '',
+  translate: '1',
 };
 
 export function getSetting(key: string): string {

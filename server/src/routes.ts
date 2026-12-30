@@ -8,7 +8,7 @@ import { LOG_AREAS, readLog } from './log.js';
 import { db, IMAGES_BLOCKED, rereadNsfw, getSetting, setSetting, SETTING_DEFAULTS, IS_NSFW } from './db.js';
 import { artFile, GROUP_KEY, ensureTitle, itemTitle, startCatalogue, TITLE_COLUMNS } from './catalogue.js';
 import { enqueueDetails, removeImageFiles } from './details.js';
-import { htmlToParagraphs, saysMoreThanTitle } from './detailParser.js';
+import { htmlToParagraphs } from './detailParser.js';
 import { checkStashKey, stashConfigured, StashKeyRejected } from './stashdb.js';
 import { nextPollAt, pollAll, pollSource, prune, dueAt, refileSource } from './ingest.js';
 import { CATEGORIES } from './normalize.js';
@@ -17,6 +17,7 @@ import { recordChoice } from './picks/store.js';
 import { PICK_SCORE } from './picks/taste.js';
 import { restoreItem, sendItem } from './send.js';
 import { testClient, torrentProgress, TransmissionError } from './transmission.js';
+import { shownDescription, translateSoon, translateStatus, translationOf } from './translate.js';
 import { detectType, fetchSource, type SourceRow } from './sources/index.js';
 
 export class ApiError extends Error {
@@ -34,6 +35,7 @@ const LIST_COLUMNS = `i.id, i.title, i.category, i.tags_json, i.size_bytes, i.se
 const ITEM_FROM = 'FROM items i JOIN sources s ON s.id = i.source_id LEFT JOIN titles t ON t.key = i.title_key';
 
 function listRow(r: any) {
+  const names = itemTitle(r);
   return {
     id: r.id,
     title: r.title,
@@ -49,7 +51,8 @@ function listRow(r: any) {
     score: r.score,
     // Only worth showing for something still to be decided on.
     score_reason: r.state === 'new' && r.score >= PICK_SCORE ? (r.score_reason ?? 'Matches your taste') : null,
-    ...itemTitle(r),
+    ...names,
+    translation: translationOf(names.name, !!r.nsfw),
     ...(r.no_images ? { poster: null, backdrop: null, art_pending: false } : {}),
   };
 }
@@ -235,6 +238,7 @@ export function registerRoutes(app: FastifyInstance) {
       ? (db.prepare(`SELECT ${LIST_COLUMNS} ${ITEM_FROM} WHERE ${GROUP_KEY} = ? AND (i.state != 'hidden' OR i.id = ?) ORDER BY i.resolution DESC, i.seeders DESC LIMIT 60`).all(row.group_key, id) as any[]).map(listRow)
       : [];
 
+    const description = shownDescription(row);
     return {
       ...listRow(row),
       cast: JSON.parse(row.cast_json ?? '[]') as string[],
@@ -246,7 +250,9 @@ export function registerRoutes(app: FastifyInstance) {
       details_url: row.details_url,
       // An episode's own text already includes the show's.
       summary: row.details_source ? [] : htmlToParagraphs(row.summary),
-      description: row.summary && !saysMoreThanTitle(row.description_html, row.title) ? [] : htmlToParagraphs(row.description_html),
+      description,
+      description_en: description.map((p) => translationOf(p, !!row.nsfw)),
+      translating: translateSoon(id),
       details_status: row.details_status,
       details_error: row.details_error,
       details_source: row.details_source,
@@ -497,6 +503,8 @@ export function registerRoutes(app: FastifyInstance) {
     auto_prune: getSetting('auto_prune') === '1',
     prefetch_details: getSetting('prefetch_details') === '1',
     stashdb_key_set: !!getSetting('stashdb_key'),
+    translate: getSetting('translate') === '1',
+    translate_status: translateStatus(),
   });
 
   app.get('/settings', async () => settingsOut());
@@ -512,6 +520,7 @@ export function registerRoutes(app: FastifyInstance) {
         prune_days: z.number().int().min(1).max(3650).optional(),
         auto_prune: z.boolean().optional(),
         prefetch_details: z.boolean().optional(),
+        translate: z.boolean().optional(),
         stashdb_key: z.string().trim().max(2000).regex(/^[\w.-]*$/, 'That does not look like a StashDB key').optional(), // omit to keep, send "" to clear
       })
       .parse(req.body);
